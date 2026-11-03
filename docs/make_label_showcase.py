@@ -29,7 +29,8 @@ draw_label = namespace["draw_label_on_canvas"]
 wrap_config = namespace["wrap_config"]
 WRAP_DEFAULTS = namespace["WRAP_DEFAULTS"]
 
-PAGE_W, PAGE_H = 300, 272  # mm
+PAGE_W, PAGE_H = 317, 166  # mm
+MARGIN = 9
 BACKGROUND = colors.HexColor("#EEF1EC")
 INK = colors.HexColor("#1F2A22")
 MUTED = colors.HexColor("#5C6B60")
@@ -74,12 +75,13 @@ def label(c, row, x, y, w, h, fields, **design):
 
 
 def caption(c, x, y, title, detail):
+    """A bold title with its details on the same line (mm)."""
     c.setFillColor(INK)
     c.setFont("Helvetica-Bold", 8.5)
     c.drawString(x * mm, y * mm, title)
     c.setFillColor(MUTED)
     c.setFont("Helvetica", 7.5)
-    c.drawString(x * mm, (y - 4.2) * mm, detail)
+    c.drawString(x * mm + c.stringWidth(title, "Helvetica-Bold", 8.5) + 1.6 * mm, y * mm, "· " + detail)
 
 
 def section_heading(c, x, y, text):
@@ -151,15 +153,13 @@ def spreadsheet(c, x, top, rows, widths, gutter=7):
     c.restoreState()
 
 
-def illustration(c, name, center_x, base_y, height, title):
-    """One of the paper's drawings of a label in use, with a caption below (mm)."""
+def illustration(c, name, x, base_y, height):
+    """One of the paper's drawings of a label in use; returns its width (mm)."""
     image = ImageReader(str(ART / f"{name}.png"))
     w, h = image.getSize()
     width = height * w / h
-    c.drawImage(image, (center_x - width / 2) * mm, base_y * mm, width * mm, height * mm, mask="auto")
-    c.setFillColor(INK)
-    c.setFont("Helvetica-Bold", 8)
-    c.drawCentredString(center_x * mm, (base_y - 5) * mm, title)
+    c.drawImage(image, x * mm, base_y * mm, width * mm, height * mm, mask="auto")
+    return width
 
 
 def main():
@@ -170,46 +170,33 @@ def main():
 
     c.setFillColor(ACCENT)
     c.setFont("Helvetica-Bold", 17)
-    c.drawString(10.5 * mm, 259 * mm, "PlantID Label Designer")
+    c.drawString(MARGIN * mm, 155 * mm, "PlantID Label Designer")
     c.setFillColor(MUTED)
     c.setFont("Helvetica", 9)
-    c.drawString(10.5 * mm, 252.5 * mm,
+    c.drawString(MARGIN * mm, 148.5 * mm,
                  "One spreadsheet row per plant becomes a printable label — any size, any fields, "
                  "QR code or barcode, label printer or sheet stock.")
 
     # The example spreadsheet sits in its own panel, apart from the labels drawn from it.
+    right = PAGE_W - MARGIN
     c.setFillColor(PANEL)
-    c.roundRect(10.3 * mm, 199 * mm, (PAGE_W - 20.6) * mm, 45 * mm, 3 * mm, stroke=0, fill=1)
-    section_heading(c, 15, 238.5, "Example spreadsheet · one row per plant")
+    c.roundRect(MARGIN * mm, 110 * mm, (right - MARGIN) * mm, 33 * mm, 3 * mm, stroke=0, fill=1)
     # The pot and bag labels call this column "Plant" and the others "Plot", so the header shows both.
     rows = [{("Plant/Plot" if column == "Plot" else column): value for column, value in row.items()}
-            for row in TUBES]
-    spreadsheet(c, 15, 234, rows, [62, 34, 22, 22, 26])
+            for row in TUBES[:2]]
+    spreadsheet(c, MARGIN + 4, 139, rows, [62, 34, 22, 22, 26])
+    section_heading(c, 193, 133.6, "Example spreadsheet")
     c.setFillColor(INK)
     c.setFont("Helvetica-Bold", 8.5)
-    c.drawString(196 * mm, 222.6 * mm, "Row 1 → the labels below")
+    c.drawString(193 * mm, 127.4 * mm, "One row per plant · row 1 → the labels below")
     c.setFillColor(MUTED)
     c.setFont("Helvetica", 7.5)
-    c.drawString(196 * mm, 217.6 * mm, "Every other row prints its own set,")
-    c.drawString(196 * mm, 213.6 * mm, "one label per plant or sample.")
+    c.drawString(193 * mm, 122.4 * mm, "Every row prints its own set of labels.")
 
-    # A connector from the spreadsheet down to the labels.
-    c.saveState()
-    c.setStrokeColor(ACCENT)
-    c.setFillColor(ACCENT)
-    c.setLineWidth(1.2)
-    c.line(25 * mm, 199 * mm, 25 * mm, 190.5 * mm)
-    arrow = c.beginPath()
-    arrow.moveTo(22.6 * mm, 191.2 * mm)
-    arrow.lineTo(27.4 * mm, 191.2 * mm)
-    arrow.lineTo(25 * mm, 187.6 * mm)
-    arrow.close()
-    c.drawPath(arrow, stroke=0, fill=1)
-    c.restoreState()
-    section_heading(c, 31, 188.4, "Labels printed from row 1")
-
-    # Loop-lock wrap tag: blank loop area, main label, detachable tear-off.
-    tag_x, tag_y, tag_w, tag_h = 10.3, 154, 279.4, 25.4
+    # Loop-lock wrap tag beside a plant wearing one: blank loop area, main label, tear-off.
+    plant_w = illustration(c, "plant", MARGIN, 68, 40)
+    tag_x, tag_y, tag_h = MARGIN + plant_w + 3.5, 72, 25.4
+    tag_w = 279.4
     stock(c, tag_x, tag_y, tag_w, tag_h, radius=1.2)
     c.saveState()  # The stock's lock slot, for orientation only.
     c.setStrokeColor(colors.HexColor("#B9C1B6"))
@@ -231,48 +218,48 @@ def main():
     tear_x = (tag_x + tag_w - wrap["width"]) * mm
     c.line(tear_x, (tag_y + 1.5) * mm, tear_x, (tag_y + tag_h - 1.5) * mm)
     c.restoreState()
-    caption(c, 10.5, 147, "Loop-lock wrap tag with tear-off",
-            "11 × 1 in loop-lock strip · blank loop area · tear-off repeats the code and key fields")
+    caption(c, tag_x, 66, "Loop-lock wrap tag with tear-off", "11 × 1 in · the tear-off repeats the code")
 
-    # Greenhouse pot label: a large QR code beside four evenly spaced fields.
+    # A pot and a sample container wearing labels, then two example label styles and sizes.
+    pot_w = illustration(c, "pot", MARGIN, 20, 36)
+    container_w = illustration(c, "container", MARGIN + pot_w + 3, 20, 30)
     # Pot and bag labels each hold a single plant, so they name the field "Plant" rather than "Plot".
     plant = {**PLANT, "Plant": PLANT["Plot"]}
-    label(c, plant, 10.3, 92, 76.2, 38.1, ["Experiment", "Plant", "Geno", "Treatment"],
+    pot_x = MARGIN + pot_w + 3 + container_w + 6
+    # The tube column is as wide as its caption; space the three columns evenly.
+    tube_col = (c.stringWidth("Cryovial labels", "Helvetica-Bold", 8.5)
+                + c.stringWidth("· 25 × 12 mm", "Helvetica", 7.5)) / mm + 1.6
+    gap = (right - pot_x - 76.2 - 101.6 - tube_col) / 2
+    label(c, plant, pot_x, 20, 76.2, 38.1, ["Experiment", "Plant", "Geno", "Treatment"],
           qr_size=28, qr_left_offset=4, padding=4.5, label_font_size=9, row_height_factor=0.98,
           col_name_width_ratio=0.43, highlight_column="Plant")
-    caption(c, 10.5, 84, "Greenhouse pot label", "QR code beside four fields · 3 × 1.5 in")
+    caption(c, pot_x, 13, "Greenhouse pot label", "3 × 1.5 in")
 
     # Sample bag label: barcode with the plant above and the rest below.
-    label(c, plant, 99, 92, 101.6, 38.1, ["Plant", "Geno", "Treatment"], code_type="Barcode",
+    bag_x = pot_x + 76.2 + gap
+    label(c, plant, bag_x, 20, 101.6, 38.1, ["Plant", "Geno", "Treatment"], code_type="Barcode",
           barcode_width=82, barcode_height=12, barcode_text_position="Above and below barcode",
           barcode_above_columns=["Plant"], label_font_size=8, padding=2, qr_left_offset=9.8,
           highlight_column="Plant", col_name_width_ratio=0.45)
-    caption(c, 99, 84, "Sample bag label", "Code 128 barcode with fields above and below · 4 × 1.5 in")
+    caption(c, bag_x, 13, "Sample bag label", "Code 128 barcode · 4 × 1.5 in")
 
     # Cryovial / microtube labels: each tube shows a different choice of fields.
+    tube_col_x = bag_x + 101.6 + gap
+    tube_x = tube_col_x + (tube_col - 25) / 2
     tube_designs = (
         dict(fields=["Plot", "Geno"], highlight_column="Plot"),
         dict(fields=["Geno", "Treatment"], code_position="Right"),
         dict(fields=["Plot", "Treatment"], highlight_column="Treatment"),
     )
     for index, (row, design) in enumerate(zip(TUBES, tube_designs)):
-        label(c, row, 213, 120 - index * 14, 25, 12, design.pop("fields"), qr_size=10, padding=2.6,
+        label(c, row, tube_x, 46.1 - index * 13, 25, 12, design.pop("fields"), qr_size=10, padding=2.6,
               qr_left_offset=1, label_font_size=7, row_height_factor=0.95, show_column_names=False,
               highlight_padding=3, **design)
-    caption(c, 213, 84, "Cryovial and tube labels", "25 × 12 mm · choose the fields per design")
-
-    # The same labels in use.
-    c.setStrokeColor(GRID)
-    c.setLineWidth(0.5)
-    c.line(10.3 * mm, 72 * mm, (PAGE_W - 10.3) * mm, 72 * mm)
-    section_heading(c, 10.5, 67, "In use")
-    illustration(c, "pot", 48, 18, 44, "On a pot")
-    illustration(c, "container", 150, 18, 34, "On a sample container")
-    illustration(c, "plant", 251, 18, 52, "Wrapped around a stem")
+    caption(c, tube_col_x, 13, "Cryovial labels", "25 × 12 mm")
 
     c.setFillColor(MUTED)
     c.setFont("Helvetica-Oblique", 7)
-    c.drawRightString((PAGE_W - 10.5) * mm, 5 * mm,
+    c.drawRightString((PAGE_W - MARGIN) * mm, 4.5 * mm,
                       "Labels drawn by PlantID Label Designer from row 1 · in-use illustrations from the PlantID paper.")
     c.save()
 
