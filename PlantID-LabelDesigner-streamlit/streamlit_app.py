@@ -66,7 +66,8 @@ APP_NAME = "PlantID Label Designer"
 APP_VERSION = "1.0.0"
 CITATION = (
     "Griffiths, M. and Murphy, K. M. PlantID: A Flexible Unique Identifier Framework for "
-    "Plant Phenotyping. International Journal of Phenomics (in press)."
+    "Plant Phenotyping. International Journal of Phenomics 2027, 1, 1. "
+    "https://doi.org/10.3390/ijp1010001"
 )
 TEMPLATE_VERSION = SCHEMA_VERSION
 

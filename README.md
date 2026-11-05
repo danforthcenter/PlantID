@@ -83,9 +83,13 @@ Sizes are in millimetres. `label.preset` and `printer.sheet_stock` name a built-
 
 If you use PlantID in your research, please cite:
 
-> Griffiths, M. and Murphy, K. M. PlantID: A Flexible Unique Identifier Framework for Plant Phenotyping. *International Journal of Phenomics* (in press).
+> Griffiths, M. and Murphy, K. M. PlantID: A Flexible Unique Identifier Framework for Plant Phenotyping. *International Journal of Phenomics* 2027, 1, 1. https://doi.org/10.3390/ijp1010001
 
 GitHub's **Cite this repository** button provides this in APA and BibTeX formats from [`CITATION.cff`](CITATION.cff).
+
+## AI disclosure
+
+The app was developed with the assistance of AI coding tools (OpenAI Codex and Anthropic Claude). The authors reviewed and tested the generated code and take responsibility for its content.
 
 ## License
 

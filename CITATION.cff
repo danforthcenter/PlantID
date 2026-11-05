@@ -27,4 +27,8 @@ preferred-citation:
     - family-names: Murphy
       given-names: Katherine M.
   journal: "International Journal of Phenomics"
-  status: in-press
+  year: 2027
+  volume: 1
+  issue: 1
+  start: 1
+  doi: "10.3390/ijp1010001"
