@@ -49,7 +49,7 @@ pytest
 
 | Version | Current |
 |---|---|
-| App | 1.0.0 |
+| App | 1.1.0 |
 | Layout schema | 1 |
 
 The **app version** follows [semantic versioning](https://semver.org); changes are listed in the [changelog](CHANGELOG.md). The **layout schema version** tracks the structure of saved layout `.json` files and only increments when the format changes in a way older apps cannot read. Layouts saved with an older schema are converted automatically when loaded; save them again to update the file. The app warns if a layout uses a newer schema than it supports.
@@ -62,7 +62,7 @@ The **app version** follows [semantic versioning](https://semver.org); changes a
 {
   "schema_version": 1,
   "app": "PlantID Label Designer",
-  "app_version": "1.0.0",
+  "app_version": "1.1.0",
   "layout": {
     "data": { "fields": ["Plant", "Geno"], "field_labels_enabled": false, "field_labels": {}, "split": { "enabled": false, ... },
               "add_fields": [{ "column": "Comment", "value": "Root_sample" }],

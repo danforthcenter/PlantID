@@ -67,7 +67,7 @@ if "layout_widget_generation" not in st.session_state:
     st.session_state.layout_widget_generation = 0
 
 APP_NAME = "PlantID Label Designer"
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.1.0"
 CITATION = (
     "Griffiths, M. and Murphy, K. M. PlantID: A Flexible Unique Identifier Framework for "
     "Plant Phenotyping. International Journal of Phenomics 2027, 1, 1. "

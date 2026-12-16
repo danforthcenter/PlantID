@@ -2,7 +2,7 @@
 
 All notable changes to PlantID Label Designer are listed here. The app follows [semantic versioning](https://semver.org). Saved layout files have their own [schema version](README.md#versioning).
 
-## Unreleased
+## 1.1.0
 
 ### Added
 - Two new windows under **Data Fields**, which change nothing until you click **Apply** (closing the window discards changes). Saved layouts store both.
