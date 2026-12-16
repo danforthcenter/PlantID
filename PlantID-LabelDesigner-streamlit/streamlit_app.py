@@ -10,7 +10,7 @@ from fractions import Fraction
 from row_selection import apply_print_edits, build_selection_table, ticked_rows
 from data_loading import export_filename, read_label_csv, read_label_table, table_to_csv
 from combine_fields import (
-    DEFAULT_COMBINED_COLUMN, add_fixed_fields, build_combined_dataframe, clean_fixed_fields,
+    DEFAULT_COMBINED_COLUMN, add_affixes_to_fields, add_fixed_fields, build_combined_dataframe, clean_fixed_fields,
     clean_parts, rows_with_blank_parts,
 )
 from layout_schema import (
@@ -173,7 +173,8 @@ EDIT_COLUMNS_HELP = """
 
 **Combine to ID**: join columns in your order with a delimiter, e.g.
 `Geno`, `Treatment`, `PlantNumber` into `MN106_HN_p1`, optionally with text
-such as `p` before a value. It becomes the code column.
+such as `p` before a value, which is also added to that field. It becomes
+the code column.
 
 Nothing changes until you click **Apply**. Your file is not changed; download
 the new columns under **Filter & Select Rows**.
@@ -1835,6 +1836,10 @@ active_df, combined_column, combine_error = build_combined_dataframe(
                             st.session_state["combine_affixes_enabled_check"]),
     st.session_state["combine_delimiter_input"],
 )
+if combined_column and st.session_state["combine_affixes_enabled_check"]:
+    # Text before or after a value goes into the field itself too, so the
+    # label, filters and CSV show p1 wherever the ID does.
+    active_df = add_affixes_to_fields(active_df, st.session_state["combine_fields"])
 follow_combined_column_in_code_setting(combined_column)
 
 # Resolve code column before sidebar sections so visible column defaults can use it
@@ -2081,10 +2086,7 @@ with st.sidebar.expander("Data Fields", expanded=True):
 
     split_column_enabled = st.session_state["split_column_enabled_check"]
     split_column = st.session_state["split_column_select"]
-    heading_col, info_col = st.columns([4, 1], vertical_alignment="center")
-    heading_col.markdown("**Edit columns**")
-    with info_col.popover("", icon=":material/info:", help="How to split, add and combine columns"):
-        st.markdown(EDIT_COLUMNS_HELP)
+    st.markdown("**Edit columns**", help=EDIT_COLUMNS_HELP)
     st.button(
         "Split column",
         icon=":material/call_split:", width="stretch", key="split_fields_btn",
@@ -2309,7 +2311,8 @@ def combine_fields_dialog(base_df):
     affixes_enabled = st.toggle(
         "Add text before or after fields",
         key=draft_widget("draft_combine_affixes", state["combine_affixes_enabled_check"]),
-        help="For example p before PlantNumber turns 1 into p1, and r before Rep turns 1 into r1.",
+        help="For example p before PlantNumber turns 1 into p1, and r before Rep turns 1 into r1. "
+             "The text is added to those fields too, so the label and CSV show p1 and r1.",
     )
     saved = {part["column"]: part for part in saved_parts}
     if affixes_enabled and columns:
@@ -2339,6 +2342,8 @@ def combine_fields_dialog(base_df):
         st.info(error)
     else:
         preview_caption(base_df)
+        if affixes_enabled:
+            preview_df = add_affixes_to_fields(preview_df, parts)
         st.dataframe(preview_df[[preview_column, *columns]], hide_index=True, width="stretch")
         blank_rows = rows_with_blank_parts(base_df, parts)
         if blank_rows:

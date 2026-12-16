@@ -6,7 +6,7 @@ import pandas as pd
 from streamlit.testing.v1 import AppTest
 
 from combine_fields import (
-    add_fixed_fields, build_combined_dataframe, clean_fixed_fields, clean_parts, rows_with_blank_parts,
+    add_affixes_to_fields, add_fixed_fields, build_combined_dataframe, clean_fixed_fields, clean_parts, rows_with_blank_parts,
 )
 from data_loading import export_filename, read_label_csv, table_to_csv
 from layout_schema import build_layout_file, read_layout_file, referenced_columns
@@ -52,6 +52,13 @@ class CombineLogicTests(unittest.TestCase):
             self.assertEqual(df.columns.tolist(), DATA.columns.tolist())
         self.assertIn("already has a column",
                       build_combined_dataframe(DATA, True, "Geno", PARTS, "_")[2])
+
+    def test_text_before_and_after_goes_into_the_fields(self):
+        df = add_affixes_to_fields(DATA, PARTS)
+        self.assertEqual(df["PlantNumber"].tolist(), ["p1", "p2"])
+        self.assertEqual(df["Rep"].tolist(), ["r1", ""])  # blanks stay blank
+        self.assertEqual(df["Geno"].tolist(), ["MN106", "B73"])
+        self.assertEqual(DATA["PlantNumber"].tolist(), ["1", "2"])  # original untouched
 
     def test_malformed_parts_are_dropped(self):
         self.assertEqual(clean_parts(["Geno", {"column": 3}, None, {"column": "Rep", "prefix": None}]),
@@ -163,6 +170,10 @@ class CombineAppTests(unittest.TestCase):
         self.apply()
         self.assertEqual(app.session_state["code_column_select"], "PlantID")
         self.assertTrue(any("MN106_HN_p1_r1" in caption.value for caption in app.caption))
+        # The text is added to the fields themselves, not just the ID.
+        rows = next(table.value for table in app.dataframe if "Print" in table.value.columns)
+        self.assertEqual(rows["PlantNumber"].tolist(), ["p1", "p2"])
+        self.assertEqual(rows["Rep"].tolist(), ["r1", ""])
         self.assertTrue(any("1 row has a blank value" in warning.value for warning in app.warning))
 
         # Reopening starts from the applied settings; switching the extra text
@@ -173,6 +184,8 @@ class CombineAppTests(unittest.TestCase):
         app.toggle(key="draft_combine_affixes").set_value(False).run()
         self.apply()
         self.assertTrue(any("MN106_HN_1_1" in caption.value for caption in app.caption))
+        rows = next(table.value for table in app.dataframe if "Print" in table.value.columns)
+        self.assertEqual(rows["PlantNumber"].tolist(), ["1", "2"])
         self.assertEqual(app.session_state["combine_fields"][3]["prefix"], "r")
 
         # Renaming the new column keeps it as the code column.

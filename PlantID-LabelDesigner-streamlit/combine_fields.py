@@ -106,3 +106,19 @@ def add_fixed_fields(df, rows):
         result[row["column"]] = row["value"]
         added.append(row["column"])
     return result, added, problems
+
+
+def add_affixes_to_fields(df, parts):
+    """Write each part's text before and after into its own field, e.g. a
+    PlantNumber of 1 with prefix p becomes p1. Blank values stay blank."""
+    parts = [part for part in clean_parts(parts)
+             if part["column"] in df.columns and (part["prefix"] or part["suffix"])]
+    if not parts:
+        return df
+    result = df.copy()
+    for part in parts:
+        result[part["column"]] = result[part["column"]].apply(
+            lambda value: value if pd.isna(value) or str(value) == ""
+            else part["prefix"] + str(value) + part["suffix"]
+        )
+    return result
