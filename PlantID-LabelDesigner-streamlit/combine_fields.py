@@ -72,3 +72,37 @@ def rows_with_blank_parts(df, parts):
     for part in parts:
         blank |= df[part["column"]].apply(lambda value: pd.isna(value) or str(value).strip() == "")
     return int(blank.sum())
+
+
+def clean_fixed_fields(rows):
+    """New fields as a list of {"column", "value"} dicts, dropping rows with
+    no name. Rows can come from a layout file or the window's table."""
+    cleaned = []
+    for row in rows if isinstance(rows, list) else []:
+        if not isinstance(row, dict):
+            continue
+        name = row.get("column")
+        if not isinstance(name, str) or not name.strip():
+            continue
+        value = row.get("value")
+        cleaned.append({"column": name.strip(),
+                        "value": "" if value is None or value != value else str(value)})
+    return cleaned
+
+
+def add_fixed_fields(df, rows):
+    """Return (dataframe, added columns, problems). Each new field has the
+    same value on every row and is added after the existing columns. A name
+    that is already a column is skipped, so data is never overwritten."""
+    if df is None:
+        return df, [], []
+    result, added, problems = df, [], []
+    for row in clean_fixed_fields(rows):
+        if row["column"] in result.columns:
+            problems.append(f'"{row["column"]}" is already a column, so it was not added.')
+            continue
+        if result is df:
+            result = df.copy()
+        result[row["column"]] = row["value"]
+        added.append(row["column"])
+    return result, added, problems

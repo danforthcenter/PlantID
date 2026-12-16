@@ -5,12 +5,17 @@ All notable changes to PlantID Label Designer are listed here. The app follows [
 ## Unreleased
 
 ### Added
-- **Combine fields into an ID** (under **Data Fields**) opens a window to build one ID column from several fields, for example `Geno`, `Treatment`, `PlantNumber` and `Rep` into `MN106_HN_p1_r1`, to encode in the QR code or barcode. Choose the fields in order, the delimiter between them, and, with **Add text before or after fields**, text around each value (such as `p` to turn `1` into `p1`), with a preview of the first rows. **Apply** adds the column and makes it the code column. Saved layouts store the settings.
+- **Add or combine fields** (under **Data Fields**) opens a window to:
+  - add fields with the same value on every row, such as `Comment` = `Root_sample` or `Date_sampled` = `2026-01-01`. A name that is already a column is not added, so data is never overwritten.
+  - build one ID column from several fields, for example `Geno`, `Treatment`, `PlantNumber` and `Rep` into `MN106_HN_p1_r1`, to encode in the QR code or barcode. Choose the fields in order (split and added fields included), the delimiter between them, and, with **Add text before or after fields**, text around each value (such as `p` to turn `1` into `p1`), with a preview of the first rows. Switching it on makes the new column the code column.
+
+  Saved layouts store both.
 - **Rename displayed columns** can now leave a column's name blank, so only its value is printed: tick **Hide** beside the column, or type a space as its label.
 - **Printer resolution** (203, 300 or 600 dpi) for barcodes. Saved layouts store it.
 - **Search rows** above the row table shows only rows containing a term in any column, such as `B73`, with **Select matching** and **Deselect matching** buttons to tick or untick them together. Without a search the buttons are **Select all** and **Deselect all**. Searching only changes which rows are shown: ticks are kept for rows the search hides, and the table shows how many rows are ticked for printing.
 
 ### Changed
+- **Split a column into new fields** opens in its own window, with a preview of the first rows, instead of filling the sidebar.
 - The citation in the app, the README and `CITATION.cff` now gives the published paper's volume and DOI ([10.3390/ijp1010001](https://doi.org/10.3390/ijp1010001)).
 - Print ticks are kept when the row range or filters change, instead of every row being ticked again.
 - Choosing a barcode starts with **Text placement** set to **Above and below barcode**.

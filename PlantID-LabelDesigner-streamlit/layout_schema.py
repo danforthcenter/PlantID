@@ -52,6 +52,7 @@ FIELDS = [
     ("data.split.delimiter", "split_primary_delimiter_input", None),
     ("data.split.second_delimiter_enabled", "split_secondary_enabled_check", None),
     ("data.split.second_delimiter", "split_secondary_delimiter_input", None),
+    ("data.add_fields", "fixed_fields", None),
     ("data.combine.enabled", "combine_enabled_check", None),
     ("data.combine.column_name", "combine_column_name_input", None),
     ("data.combine.delimiter", "combine_delimiter_input", None),

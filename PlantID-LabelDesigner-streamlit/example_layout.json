@@ -21,6 +21,7 @@
         "second_delimiter_enabled": false,
         "second_delimiter": "-"
       },
+      "add_fields": [],
       "combine": {
         "enabled": false,
         "column_name": "Combined_ID",
