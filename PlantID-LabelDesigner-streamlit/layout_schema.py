@@ -5,6 +5,7 @@ descriptive nested names (``label.width_mm``) and lowercase option codes, so
 the UI can change without breaking saved layouts. Schema 0 files stored the
 widget keys directly and are converted on load.
 """
+from combine_fields import clean_parts
 from label_presets import LABEL_PRESETS, SHEET_STOCK_PRESET_BY_NAME, UNIT_MM, UNIT_INCH_DECIMAL, UNIT_INCH_FRACTIONAL
 
 SCHEMA_VERSION = 1
@@ -51,6 +52,10 @@ FIELDS = [
     ("data.split.delimiter", "split_primary_delimiter_input", None),
     ("data.split.second_delimiter_enabled", "split_secondary_enabled_check", None),
     ("data.split.second_delimiter", "split_secondary_delimiter_input", None),
+    ("data.combine.enabled", "combine_enabled_check", None),
+    ("data.combine.column_name", "combine_column_name_input", None),
+    ("data.combine.delimiter", "combine_delimiter_input", None),
+    ("data.combine.fields", "combine_fields", None),
     ("label.width_mm", "label_width_mm_slider", None),
     ("label.height_mm", "label_height_mm_slider", None),
     ("label.display_units", "units_select", UNITS),
@@ -102,6 +107,7 @@ COLUMN_SETTINGS = [
     ("code_column_select", "code column", lambda s: s.get("add_code_check", True)),
     ("highlight_column_select", "highlight column", lambda s: True),
     ("split_column_select", "column to split", lambda s: s.get("split_column_enabled_check")),
+    ("combine_fields", "fields combined into an ID", lambda s: s.get("combine_enabled_check")),
     ("barcode_above_columns_multiselect", "fields above barcode",
      lambda s: s.get("code_type_select") == "Barcode"
      and s.get("barcode_text_position_select") == "Above and below barcode"),
@@ -276,6 +282,8 @@ def referenced_columns(settings):
         value = settings.get(key)
         if key == "column_label_overrides":
             columns = list(value) if isinstance(value, dict) else []
+        elif key == "combine_fields":
+            columns = [part["column"] for part in clean_parts(value)]
         elif isinstance(value, list):
             columns = value
         else:

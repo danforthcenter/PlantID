@@ -9,6 +9,9 @@ import pypdfium2 as pdfium
 from fractions import Fraction
 from row_selection import apply_print_edits, build_selection_table, ticked_rows
 from data_loading import read_label_csv, read_label_table
+from combine_fields import (
+    DEFAULT_COMBINED_COLUMN, build_combined_dataframe, clean_parts, rows_with_blank_parts,
+)
 from layout_schema import (
     LABEL_PRINTER_PAGE_FORMAT,
     LABEL_SIZE_CUSTOM,
@@ -98,6 +101,10 @@ TEMPLATE_DEFAULTS = {
     "split_primary_delimiter_input": "_",
     "split_secondary_enabled_check": False,
     "split_secondary_delimiter_input": "-",
+    "combine_enabled_check": False,
+    "combine_column_name_input": DEFAULT_COMBINED_COLUMN,
+    "combine_delimiter_input": "_",
+    "combine_fields": [],
     "visible_columns_multiselect": [],
     "rename_columns_check": False,
     "column_label_overrides": {},
@@ -150,6 +157,7 @@ TEMPLATE_DEFAULTS = {
     "filter_match_mode_select": FILTER_MATCH_ALL,
     "sheet_start_slot_input": 1,
 }
+COMBINE_AFFIX_KEY_PREFIXES = ("combine_prefix_", "combine_suffix_")
 PREFERRED_SPLIT_COLUMNS = ["PlantID", "Plant_ID", "UID", "ID"]
 PREFERRED_CODE_COLUMNS = ["PlantID", "Plant_ID", "UID", "ID", "Barcode"]
 EXAMPLE_CSV_FILENAME = "PV1_metadata.csv"
@@ -183,6 +191,10 @@ def clear_layout_settings_state():
             st.session_state[key] = ""
         elif str(key).startswith("column_label_hide_"):
             st.session_state[key] = False
+        elif str(key).startswith(COMBINE_AFFIX_KEY_PREFIXES):
+            del st.session_state[key]
+    st.session_state.pop("_combine_last_column", None)
+    st.session_state.pop("_combine_claim_code", None)
 
 
 def clear_layout_settings_state_if_requested():
@@ -987,6 +999,48 @@ def build_split_dataframe(
     return result[ordered_columns], primary_columns, secondary_columns
 
 
+def combine_widget_keys(column):
+    return f"combine_prefix_{column}", f"combine_suffix_{column}"
+
+
+def current_combine_fields():
+    """The combined-ID fields, in order, from the sidebar controls; settings
+    loaded from a layout are used until those controls are drawn."""
+    saved = {part["column"]: part for part in clean_parts(st.session_state.get("combine_fields"))}
+    columns = st.session_state.get(layout_widget_key("combine_columns_multiselect"), list(saved))
+    parts = []
+    for column in columns:
+        prefix_key, suffix_key = combine_widget_keys(column)
+        old = saved.get(column, {})
+        parts.append({
+            "column": column,
+            "prefix": st.session_state.get(prefix_key, old.get("prefix", "")),
+            "suffix": st.session_state.get(suffix_key, old.get("suffix", "")),
+        })
+    return parts
+
+
+def claim_code_column_for_combined_id():
+    """Turning the combined ID on makes it the code column once it exists."""
+    if st.session_state.get("combine_enabled_check"):
+        st.session_state["_combine_claim_code"] = True
+
+
+def follow_combined_column_in_code_setting(new_column):
+    """Keep the code column on the combined ID while it is renamed, or
+    switched off and on again, instead of falling back to the default."""
+    last_column = st.session_state.get("_combine_last_column")
+    code_column = st.session_state.get("code_column_select")
+    if new_column and st.session_state.pop("_combine_claim_code", False):
+        st.session_state["code_column_select"] = new_column
+    elif last_column and code_column == last_column and new_column != last_column:
+        if new_column:
+            st.session_state["code_column_select"] = new_column
+        else:
+            st.session_state["_combine_claim_code"] = True
+    st.session_state["_combine_last_column"] = new_column
+
+
 def filter_mask_for_rule(df, column, operator, query):
     if df.empty:
         return pd.Series(False, index=df.index)
@@ -1660,6 +1714,40 @@ active_df, generated_split_columns, generated_secondary_split_columns = build_sp
     st.session_state.get("split_secondary_delimiter_input", "-"),
 )
 
+# Combine fields into one ID column (after splitting, so split parts can be used)
+combine_column_options = active_df.columns.tolist()
+ensure_bool("combine_enabled_check", TEMPLATE_DEFAULTS["combine_enabled_check"])
+ensure_text_value("combine_column_name_input", TEMPLATE_DEFAULTS["combine_column_name_input"])
+ensure_text_value("combine_delimiter_input", TEMPLATE_DEFAULTS["combine_delimiter_input"])
+st.session_state["combine_fields"] = [
+    part for part in current_combine_fields() if part["column"] in combine_column_options
+]
+active_df, combined_column, combine_error = build_combined_dataframe(
+    active_df,
+    st.session_state["combine_enabled_check"],
+    st.session_state["combine_column_name_input"],
+    st.session_state["combine_fields"],
+    st.session_state["combine_delimiter_input"],
+)
+follow_combined_column_in_code_setting(combined_column)
+
+# Split and combine controls are only drawn while their checkbox is ticked.
+# Streamlit shows a widget's stored value only if it was assigned in the same
+# run, so re-assign it; otherwise a control appearing later shows blank and
+# sends that blank back, e.g. losing the default "_" delimiter.
+for key in (
+    "split_column_select", "split_primary_delimiter_input", "split_secondary_enabled_check",
+    "split_secondary_delimiter_input", "combine_column_name_input", "combine_delimiter_input",
+):
+    st.session_state[key] = st.session_state[key]
+st.session_state[layout_widget_key("combine_columns_multiselect")] = [
+    part["column"] for part in st.session_state["combine_fields"]
+]
+for part in st.session_state["combine_fields"]:
+    prefix_key, suffix_key = combine_widget_keys(part["column"])
+    st.session_state[prefix_key] = part["prefix"]
+    st.session_state[suffix_key] = part["suffix"]
+
 # Resolve code column before sidebar sections so visible column defaults can use it
 _all_active_columns = active_df.columns.tolist()
 default_code_column = detect_default_code_column(_all_active_columns)
@@ -1918,6 +2006,57 @@ with st.sidebar.expander("Data Fields", expanded=True):
             )
         else:
             st.caption("No new columns were created with the current delimiter settings.")
+
+    combine_enabled = st.checkbox(
+        "Combine fields into an ID",
+        key="combine_enabled_check",
+        on_change=claim_code_column_for_combined_id,
+        help="Build one ID column from several fields, for example Geno, Treatment, PlantNumber "
+             "and Rep into MN106_HN_p1_r1, to use as the QR code or barcode.",
+    )
+    if combine_enabled:
+        st.text_input(
+            "New column name",
+            key="combine_column_name_input",
+            help="The combined ID appears as a new column with this name, first in the data.",
+        )
+        combine_columns = st.multiselect(
+            "Fields, in order",
+            combine_column_options,
+            key=layout_widget_key("combine_columns_multiselect"),
+            help="Fields are joined in the order you choose them. To change the order, remove a "
+                 "field and add it again.",
+        )
+        st.text_input(
+            "Delimiter",
+            key="combine_delimiter_input",
+            help="Written between fields, for example _, -, or a dot. Leave it empty to join "
+                 "fields with nothing between them.",
+        )
+        if combine_columns:
+            st.caption("Text before or after each value, for example **p** to turn 1 into p1.")
+            name_col, prefix_col, suffix_col = st.columns([2, 1, 1], vertical_alignment="bottom")
+            prefix_col.caption("Before")
+            suffix_col.caption("After")
+            for column in combine_columns:
+                prefix_key, suffix_key = combine_widget_keys(column)
+                name_col, prefix_col, suffix_col = st.columns([2, 1, 1], vertical_alignment="center")
+                name_col.markdown(column)
+                prefix_col.text_input(f"Text before {column}", key=prefix_key,
+                                      label_visibility="collapsed", placeholder="before")
+                suffix_col.text_input(f"Text after {column}", key=suffix_key,
+                                      label_visibility="collapsed", placeholder="after")
+        if combine_error:
+            st.warning(combine_error)
+        elif combined_column and not active_df.empty:
+            st.caption(f"**{combined_column}** for the first row: `{active_df.iloc[0][combined_column]}`")
+            blank_rows = rows_with_blank_parts(active_df, st.session_state["combine_fields"])
+            if blank_rows:
+                st.warning(f"{blank_rows} {'row has' if blank_rows == 1 else 'rows have'} a blank value in a "
+                           "combined field, so their IDs are incomplete.")
+            if st.session_state.get("code_column_select") != combined_column:
+                st.caption(f"Choose **{combined_column}** as the code column to encode it in the "
+                           "QR code or barcode.")
 
     row_index = st.number_input(
         "Preview row",

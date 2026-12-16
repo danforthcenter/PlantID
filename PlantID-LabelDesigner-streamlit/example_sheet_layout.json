@@ -19,6 +19,12 @@
         "delimiter": "_",
         "second_delimiter_enabled": false,
         "second_delimiter": "-"
+      },
+      "combine": {
+        "enabled": false,
+        "column_name": "Combined_ID",
+        "delimiter": "_",
+        "fields": []
       }
     },
     "label": {
