@@ -165,9 +165,6 @@ TEMPLATE_DEFAULTS = {
 DRAFT_PREFIX = "draft_"
 DATA_DIALOG_KEY = "data_dialog"
 EDIT_COLUMNS_HELP = """
-**Split column**: break a column into parts at a delimiter, e.g.
-`Exp1_p301_B73` into `Exp1`, `p301`, `B73`.
-
 **Add fields**: add columns with one value on every row, e.g.
 `Comment` = `Root_sample`.
 
@@ -175,6 +172,9 @@ EDIT_COLUMNS_HELP = """
 `Geno`, `Treatment`, `PlantNumber` into `MN106_HN_p1`, optionally with text
 such as `p` before a value, which is also added to that field. It becomes
 the code column.
+
+**Split column**: break a column into parts at a delimiter, e.g.
+`Exp1_p301_B73` into `Exp1`, `p301`, `B73`.
 
 Nothing changes until you click **Apply**. Your file is not changed; download
 the new columns under **Filter & Select Rows**.
@@ -2088,20 +2088,6 @@ with st.sidebar.expander("Data Fields", expanded=True):
     split_column = st.session_state["split_column_select"]
     st.markdown("**Edit columns**", help=EDIT_COLUMNS_HELP)
     st.button(
-        "Split column",
-        icon=":material/call_split:", width="stretch", key="split_fields_btn",
-        on_click=open_data_dialog, args=("split",),
-        help="Split a column into new fields, e.g. PlantID 2026-Exp1_p301_B73-WW into 2026-Exp1, "
-             "p301 and B73-WW. The original column is kept.",
-    )
-    if split_column_enabled:
-        if generated_split_columns:
-            st.caption(f"**{split_column}** split into: "
-                       + ", ".join(generated_split_columns + generated_secondary_split_columns))
-        else:
-            st.warning(f"{split_column} is not split: no value contains the delimiter.")
-
-    st.button(
         "Add fields",
         icon=":material/add_box:", width="stretch", key="add_fields_btn",
         on_click=open_data_dialog, args=("add",),
@@ -2134,6 +2120,20 @@ with st.sidebar.expander("Data Fields", expanded=True):
             if st.session_state.get("code_column_select") != combined_column:
                 st.caption(f"Choose **{combined_column}** as the code column to encode it in the "
                            "QR code or barcode.")
+
+    st.button(
+        "Split column",
+        icon=":material/call_split:", width="stretch", key="split_fields_btn",
+        on_click=open_data_dialog, args=("split",),
+        help="Split a column into new fields, e.g. PlantID 2026-Exp1_p301_B73-WW into 2026-Exp1, "
+             "p301 and B73-WW. The original column is kept.",
+    )
+    if split_column_enabled:
+        if generated_split_columns:
+            st.caption(f"**{split_column}** split into: "
+                       + ", ".join(generated_split_columns + generated_secondary_split_columns))
+        else:
+            st.warning(f"{split_column} is not split: no value contains the delimiter.")
 
     row_index = st.number_input(
         "Preview row",
