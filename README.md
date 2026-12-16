@@ -41,7 +41,7 @@ pytest
 
 1. **Choose your data**: upload a CSV or Excel (`.xlsx`) file with one row per plant or sample, or try the example dataset. Values are printed exactly as written, so IDs such as `00123` keep their leading zeros.
 2. **Choose a label design**: start from defaults, one of the examples, or a layout file you saved earlier.
-3. **Design** the label in the sidebar while watching the live preview. If your sheet has the parts of an ID in separate columns, such as `Geno`, `Treatment`, `PlantNumber` and `Rep`, tick **Combine fields into an ID** under **Data Fields** to build one ID such as `MN106_HN_p1_r1` for the QR code or barcode: choose the fields in order, the delimiter, and any text before or after each value. The label border, spacing and offset adjustments, and wrap tags are under **Show advanced settings**. The app warns when text does not fit or a QR code or barcode is too small to scan reliably.
+3. **Design** the label in the sidebar while watching the live preview. If your sheet has the parts of an ID in separate columns, such as `Geno`, `Treatment`, `PlantNumber` and `Rep`, click **Combine fields into an ID** under **Data Fields** to build one ID such as `MN106_HN_p1_r1` for the QR code or barcode: choose the fields in order, the delimiter, and optionally text before or after each value. The label border, spacing and offset adjustments, and wrap tags are under **Show advanced settings**. The app warns when text does not fit or a QR code or barcode is too small to scan reliably.
 4. **Select rows** to print using row ranges, filters, and the Print checkboxes.
 5. **Export**: choose a label printer or sheet stock and click **Download labels PDF**. For sheets, preview the first page and print the **alignment test page** on plain paper to check alignment against your stock first. Always print at 100% / actual size.
 
@@ -65,7 +65,7 @@ The **app version** follows [semantic versioning](https://semver.org); changes a
   "app_version": "1.0.0",
   "layout": {
     "data": { "fields": ["Plant", "Geno"], "field_labels_enabled": false, "field_labels": {}, "split": { "enabled": false, ... },
-              "combine": { "enabled": false, "column_name": "Combined_ID", "delimiter": "_", "fields": [] } },
+              "combine": { "enabled": false, "column_name": "Combined_ID", "delimiter": "_", "text_before_after": false, "fields": [] } },
     "label": { "preset": "PR1MA 85 Tag", "width_mm": 33.0, "height_mm": 13.0, "display_units": "mm", "padding_mm": 2, "border": true },
     "code": { "type": "qr", "column": "PlantID", "position": "left", "edge_offset_mm": 2, "qr_size_mm": 10, ... },
     "text": { "font": "Helvetica", "font_size_pt": 6, "show_field_names": false, ... },

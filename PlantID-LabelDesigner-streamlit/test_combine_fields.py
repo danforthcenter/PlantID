@@ -62,6 +62,7 @@ class CombineLayoutTests(unittest.TestCase):
         "combine_enabled_check": True,
         "combine_column_name_input": "PlantID",
         "combine_delimiter_input": "_",
+        "combine_affixes_enabled_check": True,
         "combine_fields": clean_parts(PARTS),
     }
 
@@ -88,30 +89,60 @@ class CombineAppTests(unittest.TestCase):
         self.app.run()
         self.assertFalse(self.app.exception)
 
-    def test_building_an_id_in_the_sidebar_makes_it_the_code(self):
+    def open_window(self):
+        self.app.button(key="combine_fields_btn").click().run()
+        self.assertFalse(self.app.exception)
+        self.assertTrue(self.app.session_state["combine_dialog_open"])
+
+    def test_building_an_id_in_its_window_makes_it_the_code(self):
         app = self.app
-        app.checkbox(key="combine_enabled_check").check().run()
+        self.open_window()
         app.text_input(key="combine_column_name_input").set_value("PlantID").run()
         multiselect = next(widget for widget in app.multiselect if widget.label == "Fields, in order")
         multiselect.set_value(["Geno", "Treatment", "PlantNumber", "Rep"]).run()
+        # Text before and after values is hidden until switched on.
+        self.assertFalse(any(box.key == "combine_prefix_Rep" for box in app.text_input))
+        app.toggle(key="combine_affixes_enabled_check").set_value(True).run()
         app.text_input(key="combine_prefix_PlantNumber").set_value("p").run()
         app.text_input(key="combine_prefix_Rep").set_value("r").run()
-        self.assertFalse(app.exception)
+        preview = next(table.value for table in app.dataframe if "PlantID" in table.value.columns)
+        self.assertEqual(preview["PlantID"].tolist(), ["MN106_HN_p1_r1", "B73_LN_p2_r"])
+        # Nothing changes in the app until Apply.
+        self.assertNotEqual(app.session_state["code_column_select"], "PlantID")
 
+        app.button(key="combine_apply_btn").click().run()
+        self.assertFalse(app.exception)
+        self.assertFalse(app.session_state["combine_dialog_open"])
         self.assertEqual(app.session_state["code_column_select"], "PlantID")
         self.assertTrue(any("MN106_HN_p1_r1" in caption.value for caption in app.caption))
         self.assertTrue(any("1 row has a blank value" in warning.value for warning in app.warning))
 
+        # Turning the extra text off drops it from the ID but keeps it for later.
+        self.open_window()
+        app.toggle(key="combine_affixes_enabled_check").set_value(False).run()
+        app.button(key="combine_apply_btn").click().run()
+        self.assertTrue(any("MN106_HN_1_1" in caption.value for caption in app.caption))
+        self.assertEqual(app.session_state["combine_fields"][3]["prefix"], "r")
+
         # Renaming the new column keeps it as the code column.
+        self.open_window()
         app.text_input(key="combine_column_name_input").set_value("UID").run()
+        app.button(key="combine_apply_btn").click().run()
         self.assertEqual(app.session_state["code_column_select"], "UID")
 
         layout = read_layout_file(
             build_layout_file({key: app.session_state[key] for key in self.SETTINGS_KEYS}, "x", "y"))[0]
         self.assertEqual(layout["combine_fields"][3], {"column": "Rep", "prefix": "r", "suffix": ""})
+        self.assertFalse(layout["combine_affixes_enabled_check"])
+
+        # Remove takes the column away again.
+        self.open_window()
+        app.button(key="combine_remove_btn").click().run()
+        self.assertFalse(app.session_state["combine_enabled_check"])
+        self.assertNotIn("UID", app.session_state["code_column_select"])
 
     SETTINGS_KEYS = ["combine_enabled_check", "combine_column_name_input",
-                     "combine_delimiter_input", "combine_fields"]
+                     "combine_delimiter_input", "combine_affixes_enabled_check", "combine_fields"]
 
 
 if __name__ == "__main__":

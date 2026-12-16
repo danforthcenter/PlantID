@@ -25,6 +25,7 @@
         "enabled": false,
         "column_name": "Combined_ID",
         "delimiter": "_",
+        "text_before_after": false,
         "fields": []
       }
     },

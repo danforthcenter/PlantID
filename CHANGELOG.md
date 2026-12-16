@@ -5,7 +5,7 @@ All notable changes to PlantID Label Designer are listed here. The app follows [
 ## Unreleased
 
 ### Added
-- **Combine fields into an ID** builds one ID column from several fields, for example `Geno`, `Treatment`, `PlantNumber` and `Rep` into `MN106_HN_p1_r1`, to encode in the QR code or barcode. Choose the fields in order, the delimiter between them, and text to add before or after each value (such as `p` to turn `1` into `p1`). The new column becomes the code column, and saved layouts store the settings.
+- **Combine fields into an ID** (under **Data Fields**) opens a window to build one ID column from several fields, for example `Geno`, `Treatment`, `PlantNumber` and `Rep` into `MN106_HN_p1_r1`, to encode in the QR code or barcode. Choose the fields in order, the delimiter between them, and, with **Add text before or after fields**, text around each value (such as `p` to turn `1` into `p1`), with a preview of the first rows. **Apply** adds the column and makes it the code column. Saved layouts store the settings.
 - **Rename displayed columns** can now leave a column's name blank, so only its value is printed: tick **Hide** beside the column, or type a space as its label.
 - **Printer resolution** (203, 300 or 600 dpi) for barcodes. Saved layouts store it.
 - **Search rows** above the row table shows only rows containing a term in any column, such as `B73`, with **Select matching** and **Deselect matching** buttons to tick or untick them together. Without a search the buttons are **Select all** and **Deselect all**. Searching only changes which rows are shown: ticks are kept for rows the search hides, and the table shows how many rows are ticked for printing.

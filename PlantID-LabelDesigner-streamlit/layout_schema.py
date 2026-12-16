@@ -55,6 +55,7 @@ FIELDS = [
     ("data.combine.enabled", "combine_enabled_check", None),
     ("data.combine.column_name", "combine_column_name_input", None),
     ("data.combine.delimiter", "combine_delimiter_input", None),
+    ("data.combine.text_before_after", "combine_affixes_enabled_check", None),
     ("data.combine.fields", "combine_fields", None),
     ("label.width_mm", "label_width_mm_slider", None),
     ("label.height_mm", "label_height_mm_slider", None),

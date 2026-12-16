@@ -104,6 +104,7 @@ TEMPLATE_DEFAULTS = {
     "combine_enabled_check": False,
     "combine_column_name_input": DEFAULT_COMBINED_COLUMN,
     "combine_delimiter_input": "_",
+    "combine_affixes_enabled_check": False,
     "combine_fields": [],
     "visible_columns_multiselect": [],
     "rename_columns_check": False,
@@ -1020,10 +1021,33 @@ def current_combine_fields():
     return parts
 
 
-def claim_code_column_for_combined_id():
-    """Turning the combined ID on makes it the code column once it exists."""
-    if st.session_state.get("combine_enabled_check"):
+def effective_combine_parts(parts):
+    """Parts as used to build the ID: text before and after values is kept
+    while switched off, but only used when the toggle is on."""
+    if st.session_state.get("combine_affixes_enabled_check"):
+        return parts
+    return [{**part, "prefix": "", "suffix": ""} for part in parts]
+
+
+def open_combine_dialog():
+    st.session_state["combine_dialog_open"] = True
+
+
+def close_combine_dialog():
+    st.session_state["combine_dialog_open"] = False
+
+
+def apply_combined_id():
+    """Add the combined ID column; the first time, make it the code column."""
+    if not st.session_state.get("combine_enabled_check"):
         st.session_state["_combine_claim_code"] = True
+    st.session_state["combine_enabled_check"] = True
+    close_combine_dialog()
+
+
+def remove_combined_id():
+    st.session_state["combine_enabled_check"] = False
+    close_combine_dialog()
 
 
 def follow_combined_column_in_code_setting(new_column):
@@ -1719,25 +1743,29 @@ combine_column_options = active_df.columns.tolist()
 ensure_bool("combine_enabled_check", TEMPLATE_DEFAULTS["combine_enabled_check"])
 ensure_text_value("combine_column_name_input", TEMPLATE_DEFAULTS["combine_column_name_input"])
 ensure_text_value("combine_delimiter_input", TEMPLATE_DEFAULTS["combine_delimiter_input"])
+ensure_bool("combine_affixes_enabled_check", TEMPLATE_DEFAULTS["combine_affixes_enabled_check"])
 st.session_state["combine_fields"] = [
     part for part in current_combine_fields() if part["column"] in combine_column_options
 ]
+combine_base_df = active_df
 active_df, combined_column, combine_error = build_combined_dataframe(
     active_df,
     st.session_state["combine_enabled_check"],
     st.session_state["combine_column_name_input"],
-    st.session_state["combine_fields"],
+    effective_combine_parts(st.session_state["combine_fields"]),
     st.session_state["combine_delimiter_input"],
 )
 follow_combined_column_in_code_setting(combined_column)
 
-# Split and combine controls are only drawn while their checkbox is ticked.
+# Split controls are only drawn while their checkbox is ticked, and combine
+# controls while their window is open.
 # Streamlit shows a widget's stored value only if it was assigned in the same
 # run, so re-assign it; otherwise a control appearing later shows blank and
 # sends that blank back, e.g. losing the default "_" delimiter.
 for key in (
     "split_column_select", "split_primary_delimiter_input", "split_secondary_enabled_check",
     "split_secondary_delimiter_input", "combine_column_name_input", "combine_delimiter_input",
+    "combine_affixes_enabled_check",
 ):
     st.session_state[key] = st.session_state[key]
 st.session_state[layout_widget_key("combine_columns_multiselect")] = [
@@ -2007,45 +2035,15 @@ with st.sidebar.expander("Data Fields", expanded=True):
         else:
             st.caption("No new columns were created with the current delimiter settings.")
 
-    combine_enabled = st.checkbox(
-        "Combine fields into an ID",
-        key="combine_enabled_check",
-        on_change=claim_code_column_for_combined_id,
+    combine_enabled = st.session_state["combine_enabled_check"]
+    st.button(
+        "Edit combined ID" if combine_enabled else "Combine fields into an ID",
+        icon=":material/join:", width="stretch", key="combine_fields_btn",
+        on_click=open_combine_dialog,
         help="Build one ID column from several fields, for example Geno, Treatment, PlantNumber "
              "and Rep into MN106_HN_p1_r1, to use as the QR code or barcode.",
     )
     if combine_enabled:
-        st.text_input(
-            "New column name",
-            key="combine_column_name_input",
-            help="The combined ID appears as a new column with this name, first in the data.",
-        )
-        combine_columns = st.multiselect(
-            "Fields, in order",
-            combine_column_options,
-            key=layout_widget_key("combine_columns_multiselect"),
-            help="Fields are joined in the order you choose them. To change the order, remove a "
-                 "field and add it again.",
-        )
-        st.text_input(
-            "Delimiter",
-            key="combine_delimiter_input",
-            help="Written between fields, for example _, -, or a dot. Leave it empty to join "
-                 "fields with nothing between them.",
-        )
-        if combine_columns:
-            st.caption("Text before or after each value, for example **p** to turn 1 into p1.")
-            name_col, prefix_col, suffix_col = st.columns([2, 1, 1], vertical_alignment="bottom")
-            prefix_col.caption("Before")
-            suffix_col.caption("After")
-            for column in combine_columns:
-                prefix_key, suffix_key = combine_widget_keys(column)
-                name_col, prefix_col, suffix_col = st.columns([2, 1, 1], vertical_alignment="center")
-                name_col.markdown(column)
-                prefix_col.text_input(f"Text before {column}", key=prefix_key,
-                                      label_visibility="collapsed", placeholder="before")
-                suffix_col.text_input(f"Text after {column}", key=suffix_key,
-                                      label_visibility="collapsed", placeholder="after")
         if combine_error:
             st.warning(combine_error)
         elif combined_column and not active_df.empty:
@@ -2085,6 +2083,79 @@ with st.sidebar.expander("Data Fields", expanded=True):
         value=1,
         help="How many times each record will be printed.",
     )
+
+COMBINE_PREVIEW_ROWS = 5
+
+
+@st.dialog("Combine fields into an ID", width="large", on_dismiss=close_combine_dialog)
+def combine_fields_dialog(base_df, enabled):
+    st.caption("Build one ID from several fields, for example Geno, Treatment, PlantNumber and Rep "
+               "into MN106_HN_p1_r1, to encode in the QR code or barcode.")
+    options = base_df.columns.tolist()
+    fields_col, delimiter_col, name_col = st.columns([3, 1, 2])
+    columns = fields_col.multiselect(
+        "Fields, in order",
+        options,
+        key=layout_widget_key("combine_columns_multiselect"),
+        help="Fields are joined in the order you choose them. To change the order, remove a "
+             "field and add it again.",
+    )
+    delimiter_col.text_input(
+        "Delimiter",
+        key="combine_delimiter_input",
+        help="Written between fields, for example _, -, or a dot. Leave it empty to join "
+             "fields with nothing between them.",
+    )
+    name_col.text_input(
+        "New column name",
+        key="combine_column_name_input",
+        help="The combined ID appears as a new column with this name, first in the data.",
+    )
+    affixes_enabled = st.toggle(
+        "Add text before or after fields",
+        key="combine_affixes_enabled_check",
+        help="For example p before PlantNumber turns 1 into p1, and r before Rep turns 1 into r1.",
+    )
+    if affixes_enabled and columns:
+        header = st.columns([2, 1, 1])
+        header[1].caption("Text before")
+        header[2].caption("Text after")
+        for column in columns:
+            prefix_key, suffix_key = combine_widget_keys(column)
+            field_col, prefix_col, suffix_col = st.columns([2, 1, 1], vertical_alignment="center")
+            field_col.markdown(column)
+            prefix_col.text_input(f"Text before {column}", key=prefix_key,
+                                  label_visibility="collapsed", placeholder="none")
+            suffix_col.text_input(f"Text after {column}", key=suffix_key,
+                                  label_visibility="collapsed", placeholder="none")
+
+    parts = [part for part in current_combine_fields() if part["column"] in options]
+    preview_df, preview_column, error = build_combined_dataframe(
+        base_df.head(COMBINE_PREVIEW_ROWS), True,
+        st.session_state["combine_column_name_input"],
+        effective_combine_parts(parts),
+        st.session_state["combine_delimiter_input"],
+    )
+    if error:
+        st.info(error)
+    else:
+        st.caption(f"Preview of the first {min(len(base_df), COMBINE_PREVIEW_ROWS)} rows")
+        st.dataframe(preview_df[[preview_column, *columns]], hide_index=True, width="stretch")
+        blank_rows = rows_with_blank_parts(base_df, parts)
+        if blank_rows:
+            st.warning(f"{blank_rows} {'row has' if blank_rows == 1 else 'rows have'} a blank value in a "
+                       "combined field, so their IDs are incomplete.")
+
+    apply_col, remove_col = st.columns(2)
+    apply_col.button("Apply" if not enabled else "Done", type="primary", width="stretch",
+                     key="combine_apply_btn", disabled=bool(error), on_click=apply_combined_id,
+                     help="Adds the ID as a column and uses it for the QR code or barcode.")
+    if enabled:
+        remove_col.button("Remove combined ID", width="stretch", key="combine_remove_btn",
+                          on_click=remove_combined_id)
+    if not st.session_state.get("combine_dialog_open"):
+        st.rerun()  # Applied or removed: close and update the whole app.
+
 
 def close_preset_browser():
     st.session_state["preset_browser_open"] = False
@@ -2247,6 +2318,9 @@ with st.sidebar.expander("Label Size", expanded=False):
             f"**{selected_display['Size (in)']} in**  \n"
             f"{selected_display['Size (mm)']} mm · Width × height"
         )
+
+if st.session_state.get("combine_dialog_open"):
+    combine_fields_dialog(combine_base_df, st.session_state["combine_enabled_check"])
 
 if label_size_mode == LABEL_SIZE_PRESET and st.session_state.get("preset_browser_open"):
     preset_browser(preset_size_options, preset_records, preset_dimension_lookup)
