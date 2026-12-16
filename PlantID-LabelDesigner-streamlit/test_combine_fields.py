@@ -112,47 +112,57 @@ class CombineAppTests(unittest.TestCase):
         self.app.run()
         self.assertFalse(self.app.exception)
 
-    def open_window(self, button="combine_fields_btn", flag="combine_dialog_open"):
-        self.app.button(key=button).click().run()
+    def open_window(self, name):
+        self.app.button(key=f"{name}_fields_btn").click().run()
         self.assertFalse(self.app.exception)
-        self.assertTrue(self.app.session_state[flag])
+        self.assertEqual(self.app.session_state["data_dialog"], name)
 
-    def done(self, button="combine_done_btn"):
-        self.app.button(key=button).click().run()
+    def click(self, key):
+        self.app.button(key=key).click().run()
         self.assertFalse(self.app.exception)
 
-    def test_building_an_id_in_its_window_makes_it_the_code(self):
+    def apply(self):
+        self.click("dialog_apply_btn")
+        self.assertIsNone(self.app.session_state["data_dialog"])
+
+    def fields_multiselect(self):
+        return next(widget for widget in self.app.multiselect if widget.label == "Fields, in order")
+
+    def test_building_an_id_waits_for_apply_and_makes_it_the_code(self):
         app = self.app
-        self.open_window()
-        app.toggle(key="combine_enabled_check").set_value(True).run()
-        app.text_input(key="combine_column_name_input").set_value("PlantID").run()
-        multiselect = next(widget for widget in app.multiselect if widget.label == "Fields, in order")
-        multiselect.set_value(["Geno", "Treatment", "PlantNumber", "Rep"]).run()
+        self.open_window("combine")
+        app.text_input(key="draft_combine_name").set_value("PlantID").run()
+        self.fields_multiselect().set_value(["Geno", "Treatment", "PlantNumber", "Rep"]).run()
         # Text before and after values is hidden until switched on.
-        self.assertFalse(any(box.key == "combine_prefix_Rep" for box in app.text_input))
-        app.toggle(key="combine_affixes_enabled_check").set_value(True).run()
-        app.text_input(key="combine_prefix_PlantNumber").set_value("p").run()
-        app.text_input(key="combine_prefix_Rep").set_value("r").run()
+        self.assertFalse(any(box.key == "draft_prefix_Rep" for box in app.text_input))
+        app.toggle(key="draft_combine_affixes").set_value(True).run()
+        app.text_input(key="draft_prefix_PlantNumber").set_value("p").run()
+        app.text_input(key="draft_prefix_Rep").set_value("r").run()
         preview = next(table.value for table in app.dataframe if "PlantID" in table.value.columns)
         self.assertEqual(preview["PlantID"].tolist(), ["MN106_HN_p1_r1", "B73_LN_p2_r"])
+        # Nothing changes in the app until Apply.
+        self.assertFalse(app.session_state["combine_enabled_check"])
+        self.assertEqual(app.session_state["combine_fields"], [])
 
-        self.done()
-        self.assertFalse(app.session_state["combine_dialog_open"])
+        self.apply()
         self.assertEqual(app.session_state["code_column_select"], "PlantID")
         self.assertTrue(any("MN106_HN_p1_r1" in caption.value for caption in app.caption))
         self.assertTrue(any("1 row has a blank value" in warning.value for warning in app.warning))
 
-        # Turning the extra text off drops it from the ID but keeps it for later.
-        self.open_window()
-        app.toggle(key="combine_affixes_enabled_check").set_value(False).run()
-        self.done()
+        # Reopening starts from the applied settings; switching the extra text
+        # off drops it from the ID but keeps it for later.
+        self.open_window("combine")
+        self.assertEqual(app.text_input(key="draft_combine_name").value, "PlantID")
+        self.assertEqual(app.text_input(key="draft_prefix_Rep").value, "r")
+        app.toggle(key="draft_combine_affixes").set_value(False).run()
+        self.apply()
         self.assertTrue(any("MN106_HN_1_1" in caption.value for caption in app.caption))
         self.assertEqual(app.session_state["combine_fields"][3]["prefix"], "r")
 
         # Renaming the new column keeps it as the code column.
-        self.open_window()
-        app.text_input(key="combine_column_name_input").set_value("UID").run()
-        self.done()
+        self.open_window("combine")
+        app.text_input(key="draft_combine_name").set_value("UID").run()
+        self.apply()
         self.assertEqual(app.session_state["code_column_select"], "UID")
 
         layout = read_layout_file(
@@ -160,46 +170,70 @@ class CombineAppTests(unittest.TestCase):
         self.assertEqual(layout["combine_fields"][3], {"column": "Rep", "prefix": "r", "suffix": ""})
         self.assertFalse(layout["combine_affixes_enabled_check"])
 
-        # Switching it off takes the column away again.
-        self.open_window()
-        app.toggle(key="combine_enabled_check").set_value(False).run()
-        self.done()
+        self.open_window("combine")
+        self.click("dialog_remove_btn")
+        self.assertFalse(app.session_state["combine_enabled_check"])
         self.assertNotEqual(app.session_state["code_column_select"], "UID")
 
-    def test_fields_with_the_same_value_are_added_and_can_be_combined(self):
-        app = self.app
-        # AppTest cannot type into the table, so set the fields it saves.
-        app.session_state["fixed_fields"] = [
-            {"column": "Comment", "value": "Root_sample"},
-            {"column": "Geno", "value": "overwrite?"},
-        ]
-        app.run()
-        self.assertTrue(any("**Comment** = `Root_sample`" in caption.value for caption in app.caption))
-        self.assertTrue(any('"Geno" is already a column' in warning.value for warning in app.warning))
+    def test_apply_is_blocked_until_the_id_can_be_built(self):
+        self.open_window("combine")
+        self.assertTrue(self.app.button(key="dialog_apply_btn").disabled)
+        self.assertFalse(any(button.key == "dialog_remove_btn" for button in self.app.button))
 
-        self.open_window()
-        app.toggle(key="combine_enabled_check").set_value(True).run()
-        multiselect = next(widget for widget in app.multiselect if widget.label == "Fields, in order")
-        self.assertIn("Comment", multiselect.options)
-        multiselect.set_value(["Comment", "Geno"]).run()
-        self.done()
+    def test_fields_with_the_same_value_are_added_on_apply(self):
+        app = self.app
+        self.open_window("add")
+        app.text_input(key="draft_add_name_0").set_value("Comment").run()
+        app.text_input(key="draft_add_value_0").set_value("Root_sample").run()
+        self.click("add_field_row_btn")
+        app.text_input(key="draft_add_name_1").set_value("Geno").run()
+        self.assertTrue(any('"Geno" is already a column' in warning.value for warning in app.warning))
+        self.click("add_field_row_btn")
+        app.text_input(key="draft_add_name_2").set_value("Date_sampled").run()
+        app.text_input(key="draft_add_value_2").set_value("2026-01-01").run()
+        self.click("add_field_remove_btn_1")
+        self.assertEqual(app.session_state["fixed_fields"], [])
+        self.apply()
+        self.assertEqual(app.session_state["fixed_fields"], [
+            {"column": "Comment", "value": "Root_sample"},
+            {"column": "Date_sampled", "value": "2026-01-01"},
+        ])
+        self.assertTrue(any("**Comment** = `Root_sample`" in caption.value for caption in app.caption))
+
+        # New fields can be combined into the ID.
+        self.open_window("combine")
+        self.assertIn("Comment", self.fields_multiselect().options)
+        self.fields_multiselect().set_value(["Comment", "Geno"]).run()
+        self.apply()
         self.assertTrue(any("Root_sample_MN106" in caption.value for caption in app.caption))
         self.assertEqual(app.session_state["df"]["Geno"].tolist(), ["MN106", "B73"])
 
-    def test_splitting_a_column_in_its_window(self):
+        # Reopening shows the applied fields; removing one and applying takes it away.
+        self.open_window("add")
+        self.assertEqual(app.text_input(key="draft_add_value_1").value, "2026-01-01")
+        self.click("add_field_remove_btn_1")
+        self.apply()
+        self.assertEqual([row["column"] for row in app.session_state["fixed_fields"]], ["Comment"])
+
+    def test_splitting_a_column_waits_for_apply(self):
         app = self.app
         app.session_state["df"] = pd.DataFrame({"PlantID": ["Exp1_p1_B73-WW", "Exp1_p2_Mo17-DS"]})
         app.run()
-        self.open_window("split_fields_btn", "split_dialog_open")
-        app.toggle(key="split_column_enabled_check").set_value(True).run()
+        self.open_window("split")
         # The default delimiter is shown, not a blank box.
-        self.assertEqual(app.text_input(key="split_primary_delimiter_input").value, "_")
+        self.assertEqual(app.text_input(key="draft_split_delimiter").value, "_")
         preview = next(table.value for table in app.dataframe if "PlantID_split_3" in table.value.columns)
         self.assertEqual(preview["PlantID_split_3"].tolist(), ["B73-WW", "Mo17-DS"])
-        app.toggle(key="split_secondary_enabled_check").set_value(True).run()
-        self.done("split_done_btn")
-        self.assertFalse(app.session_state["split_dialog_open"])
+        app.toggle(key="draft_split_second_enabled").set_value(True).run()
+        self.assertEqual(app.text_input(key="draft_split_second_delimiter").value, "-")
+        self.assertFalse(app.session_state["split_column_enabled_check"])
+        self.apply()
+        self.assertTrue(app.session_state["split_column_enabled_check"])
         self.assertTrue(any("PlantID_split_3_1" in caption.value for caption in app.caption))
+
+        self.open_window("split")
+        self.click("dialog_remove_btn")
+        self.assertFalse(app.session_state["split_column_enabled_check"])
 
 
 if __name__ == "__main__":
