@@ -8,7 +8,11 @@ import pypdfium2 as pdfium
 
 from fractions import Fraction
 from row_selection import apply_print_edits, build_selection_table, ticked_rows
-from data_loading import read_label_csv, read_label_table
+from data_loading import export_filename, read_label_csv, read_label_table, table_to_csv
+from combine_fields import (
+    DEFAULT_COMBINED_COLUMN, add_affixes_to_fields, add_fixed_fields, build_combined_dataframe, clean_fixed_fields,
+    clean_parts, rows_with_blank_parts,
+)
 from layout_schema import (
     LABEL_PRINTER_PAGE_FORMAT,
     LABEL_SIZE_CUSTOM,
@@ -63,7 +67,7 @@ if "layout_widget_generation" not in st.session_state:
     st.session_state.layout_widget_generation = 0
 
 APP_NAME = "PlantID Label Designer"
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.1.0"
 CITATION = (
     "Griffiths, M. and Murphy, K. M. PlantID: A Flexible Unique Identifier Framework for "
     "Plant Phenotyping. International Journal of Phenomics 2027, 1, 1. "
@@ -98,6 +102,12 @@ TEMPLATE_DEFAULTS = {
     "split_primary_delimiter_input": "_",
     "split_secondary_enabled_check": False,
     "split_secondary_delimiter_input": "-",
+    "combine_enabled_check": False,
+    "combine_column_name_input": DEFAULT_COMBINED_COLUMN,
+    "combine_delimiter_input": "_",
+    "combine_affixes_enabled_check": False,
+    "combine_fields": [],
+    "fixed_fields": [],
     "visible_columns_multiselect": [],
     "rename_columns_check": False,
     "column_label_overrides": {},
@@ -150,6 +160,25 @@ TEMPLATE_DEFAULTS = {
     "filter_match_mode_select": FILTER_MATCH_ALL,
     "sheet_start_slot_input": 1,
 }
+# Split, add and combine windows edit drafts (keys starting draft_) that only
+# Apply copies to the real settings.
+DRAFT_PREFIX = "draft_"
+DATA_DIALOG_KEY = "data_dialog"
+EDIT_COLUMNS_HELP = """
+**Add fields**: add columns with one value on every row, e.g.
+`Comment` = `Root_sample`.
+
+**Combine to ID**: join columns in your order with a delimiter, e.g.
+`Geno`, `Treatment`, `PlantNumber` into `MN106_HN_p1`, optionally with text
+such as `p` before a value, which is also added to that field. It becomes
+the code column.
+
+**Split column**: break a column into parts at a delimiter, e.g.
+`Exp1_p301_B73` into `Exp1`, `p301`, `B73`.
+
+Nothing changes until you click **Apply**. Your file is not changed; download
+the new columns under **Filter & Select Rows**.
+"""
 PREFERRED_SPLIT_COLUMNS = ["PlantID", "Plant_ID", "UID", "ID"]
 PREFERRED_CODE_COLUMNS = ["PlantID", "Plant_ID", "UID", "ID", "Barcode"]
 EXAMPLE_CSV_FILENAME = "PV1_metadata.csv"
@@ -183,6 +212,11 @@ def clear_layout_settings_state():
             st.session_state[key] = ""
         elif str(key).startswith("column_label_hide_"):
             st.session_state[key] = False
+        elif str(key).startswith(DRAFT_PREFIX):
+            del st.session_state[key]
+    st.session_state[DATA_DIALOG_KEY] = None
+    st.session_state.pop("_combine_last_column", None)
+    st.session_state.pop("_combine_claim_code", None)
 
 
 def clear_layout_settings_state_if_requested():
@@ -987,6 +1021,123 @@ def build_split_dataframe(
     return result[ordered_columns], primary_columns, secondary_columns
 
 
+def effective_combine_parts(parts, affixes_enabled):
+    """Parts as used to build the ID: text before and after values is kept
+    while switched off, but only used when it is on."""
+    if affixes_enabled:
+        return parts
+    return [{**part, "prefix": "", "suffix": ""} for part in parts]
+
+
+def draft_widget(key, default):
+    """Give a window control its draft value just before it is drawn.
+
+    Streamlit shows a stored value only if it was assigned in the same run,
+    and a window reruns on its own, so (re)assign it every time; otherwise a
+    control appearing later shows blank and sends that blank back, e.g.
+    losing the default "_" delimiter."""
+    st.session_state[key] = st.session_state.get(key, default)
+    return key
+
+
+def open_data_dialog(name):
+    """Open the split, add or combine window with fresh drafts."""
+    for key in [key for key in st.session_state.keys() if str(key).startswith(DRAFT_PREFIX)]:
+        del st.session_state[key]
+    st.session_state[DATA_DIALOG_KEY] = name
+
+
+def close_data_dialog():
+    st.session_state[DATA_DIALOG_KEY] = None
+
+
+def apply_split():
+    state = st.session_state
+    state["split_column_select"] = state["draft_split_column"]
+    state["split_primary_delimiter_input"] = state["draft_split_delimiter"]
+    state["split_secondary_enabled_check"] = state["draft_split_second_enabled"]
+    state["split_secondary_delimiter_input"] = state.get(
+        "draft_split_second_delimiter", state["split_secondary_delimiter_input"])
+    state["split_column_enabled_check"] = True
+    close_data_dialog()
+
+
+def remove_split():
+    st.session_state["split_column_enabled_check"] = False
+    close_data_dialog()
+
+
+def draft_fixed_fields():
+    state = st.session_state
+    return clean_fixed_fields([
+        {"column": state.get(f"draft_add_name_{row}", ""), "value": state.get(f"draft_add_value_{row}", "")}
+        for row in state.get("draft_add_rows", [])
+    ])
+
+
+def add_draft_field_row():
+    state = st.session_state
+    state["draft_add_rows"] = [*state["draft_add_rows"], state["draft_add_next"]]
+    state["draft_add_next"] += 1
+
+
+def remove_draft_field_row(row):
+    st.session_state["draft_add_rows"] = [
+        other for other in st.session_state["draft_add_rows"] if other != row
+    ]
+
+
+def apply_fixed_fields():
+    st.session_state["fixed_fields"] = draft_fixed_fields()
+    close_data_dialog()
+
+
+def draft_combine_parts():
+    state = st.session_state
+    saved = {part["column"]: part for part in clean_parts(state.get("combine_fields"))}
+    return [
+        {
+            "column": column,
+            "prefix": state.get(f"draft_prefix_{column}", saved.get(column, {}).get("prefix", "")),
+            "suffix": state.get(f"draft_suffix_{column}", saved.get(column, {}).get("suffix", "")),
+        }
+        for column in state.get("draft_combine_columns", [])
+    ]
+
+
+def apply_combine():
+    """Add the combined ID column; the first time, make it the code column."""
+    state = st.session_state
+    state["combine_fields"] = draft_combine_parts()
+    state["combine_column_name_input"] = state["draft_combine_name"]
+    state["combine_delimiter_input"] = state["draft_combine_delimiter"]
+    state["combine_affixes_enabled_check"] = state["draft_combine_affixes"]
+    if not state.get("combine_enabled_check"):
+        state["_combine_claim_code"] = True
+    state["combine_enabled_check"] = True
+    close_data_dialog()
+
+
+def remove_combine():
+    st.session_state["combine_enabled_check"] = False
+    close_data_dialog()
+
+
+def follow_combined_column_in_code_setting(new_column):
+    """Keep the code column on the combined ID while it is renamed, or
+    switched off and on again, instead of falling back to the default."""
+    last_column = st.session_state.get("_combine_last_column")
+    code_column = st.session_state.get("code_column_select")
+    if new_column and st.session_state.pop("_combine_claim_code", False):
+        st.session_state["code_column_select"] = new_column
+    elif last_column and code_column == last_column and new_column != last_column:
+        if new_column:
+            st.session_state["code_column_select"] = new_column
+        else:
+            st.session_state["_combine_claim_code"] = True
+    st.session_state["_combine_last_column"] = new_column
+
+
 def filter_mask_for_rule(df, column, operator, query):
     if df.empty:
         return pd.Series(False, index=df.index)
@@ -1660,6 +1811,37 @@ active_df, generated_split_columns, generated_secondary_split_columns = build_sp
     st.session_state.get("split_secondary_delimiter_input", "-"),
 )
 
+# Fields with the same value on every row, then one ID combined from fields
+# (after splitting and adding, so split parts and new fields can be used)
+st.session_state["fixed_fields"] = clean_fixed_fields(st.session_state.get("fixed_fields"))
+split_df = active_df
+active_df, added_fixed_columns, fixed_field_problems = add_fixed_fields(
+    active_df, st.session_state["fixed_fields"]
+)
+combine_column_options = active_df.columns.tolist()
+ensure_bool("combine_enabled_check", TEMPLATE_DEFAULTS["combine_enabled_check"])
+ensure_text_value("combine_column_name_input", TEMPLATE_DEFAULTS["combine_column_name_input"])
+ensure_text_value("combine_delimiter_input", TEMPLATE_DEFAULTS["combine_delimiter_input"])
+ensure_bool("combine_affixes_enabled_check", TEMPLATE_DEFAULTS["combine_affixes_enabled_check"])
+st.session_state["combine_fields"] = [
+    part for part in clean_parts(st.session_state.get("combine_fields"))
+    if part["column"] in combine_column_options
+]
+combine_base_df = active_df
+active_df, combined_column, combine_error = build_combined_dataframe(
+    active_df,
+    st.session_state["combine_enabled_check"],
+    st.session_state["combine_column_name_input"],
+    effective_combine_parts(st.session_state["combine_fields"],
+                            st.session_state["combine_affixes_enabled_check"]),
+    st.session_state["combine_delimiter_input"],
+)
+if combined_column and st.session_state["combine_affixes_enabled_check"]:
+    # Text before or after a value goes into the field itself too, so the
+    # label, filters and CSV show p1 wherever the ID does.
+    active_df = add_affixes_to_fields(active_df, st.session_state["combine_fields"])
+follow_combined_column_in_code_setting(combined_column)
+
 # Resolve code column before sidebar sections so visible column defaults can use it
 _all_active_columns = active_df.columns.tolist()
 default_code_column = detect_default_code_column(_all_active_columns)
@@ -1831,6 +2013,27 @@ with filter_container:
     if df_to_use.empty:
         st.warning("No rows selected for printing. Please filter or check boxes above.")
 
+    # Keep the data as shown here, including split, added and combined
+    # columns, e.g. to reuse a combined ID elsewhere.
+    new_columns = [column for column in active_df.columns if column not in st.session_state.df.columns]
+    with st.container(horizontal=True, vertical_alignment="center"):
+        st.markdown("**Download CSV**", width="content")
+        st.download_button(
+            f"All rows ({len(active_df)})", data=table_to_csv(active_df),
+            file_name=export_filename(st.session_state.data_source, "all_rows"), mime="text/csv",
+            icon=":material/download:", key="download_all_rows_csv_btn", on_click="ignore",
+            help="Every row of the data, including any split, added and combined columns.",
+        )
+        st.download_button(
+            f"Ticked rows ({len(df_to_use)})", data=table_to_csv(df_to_use),
+            file_name=export_filename(st.session_state.data_source, "ticked_rows"), mime="text/csv",
+            icon=":material/download:", key="download_ticked_rows_csv_btn", on_click="ignore",
+            disabled=df_to_use.empty,
+            help="Only the rows that pass the row range and filters and are ticked for printing.",
+        )
+    if new_columns:
+        st.caption(f"Includes the new columns {', '.join(new_columns)}.")
+
 # ---- Sidebar ----
 st.html(_SIZE_ROW_CSS)
 
@@ -1881,43 +2084,56 @@ with st.sidebar.expander("Data Fields", expanded=True):
     )
     st.session_state["visible_columns_multiselect"] = visible_columns
 
-    split_column_enabled = st.checkbox(
-        "Split a column into new fields",
-        key="split_column_enabled_check",
-        help="Create extra columns from an ID-like field while keeping the original column.",
+    split_column_enabled = st.session_state["split_column_enabled_check"]
+    split_column = st.session_state["split_column_select"]
+    st.markdown("**Edit columns**", help=EDIT_COLUMNS_HELP)
+    st.button(
+        "Add fields",
+        icon=":material/add_box:", width="stretch", key="add_fields_btn",
+        on_click=open_data_dialog, args=("add",),
+        help="Add fields with the same value on every row, such as Comment = Root_sample "
+             "or Date_sampled = 2026-01-01.",
     )
+    if added_fixed_columns:
+        st.caption("Added: " + ", ".join(
+            f"**{row['column']}** = `{row['value']}`" for row in st.session_state["fixed_fields"]
+            if row["column"] in added_fixed_columns))
+    for problem in fixed_field_problems:
+        st.warning(problem)
 
+    st.button(
+        "Combine to ID",
+        icon=":material/join:", width="stretch", key="combine_fields_btn",
+        on_click=open_data_dialog, args=("combine",),
+        help="Combine fields into one ID, e.g. Geno, Treatment, PlantNumber and Rep into "
+             "MN106_HN_p1_r1, to use as the QR code or barcode.",
+    )
+    if st.session_state["combine_enabled_check"]:
+        if combine_error:
+            st.warning(combine_error)
+        elif combined_column and not active_df.empty:
+            st.caption(f"**{combined_column}** for the first row: `{active_df.iloc[0][combined_column]}`")
+            blank_rows = rows_with_blank_parts(active_df, st.session_state["combine_fields"])
+            if blank_rows:
+                st.warning(f"{blank_rows} {'row has' if blank_rows == 1 else 'rows have'} a blank value in a "
+                           "combined field, so their IDs are incomplete.")
+            if st.session_state.get("code_column_select") != combined_column:
+                st.caption(f"Choose **{combined_column}** as the code column to encode it in the "
+                           "QR code or barcode.")
+
+    st.button(
+        "Split column",
+        icon=":material/call_split:", width="stretch", key="split_fields_btn",
+        on_click=open_data_dialog, args=("split",),
+        help="Split a column into new fields, e.g. PlantID 2026-Exp1_p301_B73-WW into 2026-Exp1, "
+             "p301 and B73-WW. The original column is kept.",
+    )
     if split_column_enabled:
-        split_column = st.selectbox(
-            "Column to split",
-            split_column_options,
-            key="split_column_select",
-            help="Defaults to the first matching PlantID, Plant_ID, UID, or ID column when available.",
-        )
-        primary_delimiter = st.text_input(
-            "First delimiter",
-            key="split_primary_delimiter_input",
-            help="Any character or string can be used, for example _, -, /, or |.",
-        )
-        split_secondary_enabled = st.checkbox(
-            "Apply a second delimiter",
-            key="split_secondary_enabled_check",
-        )
-        if split_secondary_enabled:
-            secondary_delimiter = st.text_input(
-                "Second delimiter",
-                key="split_secondary_delimiter_input",
-                help="Applied to any first-pass split values that still contain the second delimiter.",
-            )
-
-        if not primary_delimiter:
-            st.warning("Enter a first delimiter to generate split columns.")
-        elif generated_split_columns:
-            st.caption(
-                "Generated columns: " + ", ".join(generated_split_columns + generated_secondary_split_columns)
-            )
+        if generated_split_columns:
+            st.caption(f"**{split_column}** split into: "
+                       + ", ".join(generated_split_columns + generated_secondary_split_columns))
         else:
-            st.caption("No new columns were created with the current delimiter settings.")
+            st.warning(f"{split_column} is not split: no value contains the delimiter.")
 
     row_index = st.number_input(
         "Preview row",
@@ -1946,6 +2162,197 @@ with st.sidebar.expander("Data Fields", expanded=True):
         value=1,
         help="How many times each record will be printed.",
     )
+
+DIALOG_PREVIEW_ROWS = 5
+
+
+def preview_caption(df):
+    st.caption(f"Preview of the first {min(len(df), DIALOG_PREVIEW_ROWS)} rows")
+
+
+def close_if_applied(name):
+    """Apply and Remove close the window in their callback; rerun the whole
+    app so it uses the new settings."""
+    if st.session_state.get(DATA_DIALOG_KEY) != name:
+        st.rerun()
+
+
+def apply_buttons(on_apply, disabled, apply_help, on_remove=None, remove_label=None):
+    apply_col, remove_col = st.columns(2)
+    apply_col.button("Apply", type="primary", width="stretch", key="dialog_apply_btn",
+                     disabled=disabled, on_click=on_apply, help=apply_help)
+    if on_remove:
+        remove_col.button(remove_label, width="stretch", key="dialog_remove_btn", on_click=on_remove)
+    st.caption("Nothing changes until you click Apply. Close the window to discard changes.")
+
+
+@st.dialog("Split a column into new fields", width="large", on_dismiss=close_data_dialog)
+def split_column_dialog(df):
+    close_if_applied("split")
+    state = st.session_state
+    st.caption("Create extra columns from an ID-like field, for example PlantID "
+               "2026-Exp1_p301_B73-WW into 2026-Exp1, p301 and B73-WW. The original column is kept.")
+    options = df.columns.tolist()
+    saved_column = state["split_column_select"]
+    column_col, delimiter_col = st.columns([2, 1])
+    split_column = column_col.selectbox(
+        "Column to split",
+        options,
+        key=draft_widget("draft_split_column", saved_column if saved_column in options else options[0]),
+        help="Defaults to the first matching PlantID, Plant_ID, UID, or ID column when available.",
+    )
+    primary_delimiter = delimiter_col.text_input(
+        "First delimiter",
+        key=draft_widget("draft_split_delimiter", state["split_primary_delimiter_input"]),
+        help="Any character or string can be used, for example _, -, /, or |.",
+    )
+    second_col, second_delimiter_col = st.columns([2, 1], vertical_alignment="bottom")
+    secondary_enabled = second_col.toggle(
+        "Apply a second delimiter",
+        key=draft_widget("draft_split_second_enabled", state["split_secondary_enabled_check"]),
+        help="For example, split B73-WW again on - into B73 and WW.",
+    )
+    if secondary_enabled:
+        second_delimiter_col.text_input(
+            "Second delimiter",
+            key=draft_widget("draft_split_second_delimiter", state["split_secondary_delimiter_input"]),
+            help="Applied to any first-pass split values that still contain the second delimiter.",
+        )
+
+    can_apply = False
+    if not primary_delimiter:
+        st.info("Enter a first delimiter to generate split columns.")
+    else:
+        preview_df, primary, secondary = build_split_dataframe(
+            df,
+            True,
+            split_column,
+            primary_delimiter,
+            secondary_enabled,
+            state.get("draft_split_second_delimiter", state["split_secondary_delimiter_input"]),
+        )
+        if primary:
+            can_apply = True
+            preview_caption(preview_df)
+            st.dataframe(preview_df[[split_column, *primary, *secondary]].head(DIALOG_PREVIEW_ROWS),
+                         hide_index=True, width="stretch")
+        else:
+            st.info(f"No value in {split_column} contains the delimiter, so no columns are created.")
+
+    apply_buttons(apply_split, not can_apply, "Create the new columns and close.",
+                  remove_split if state["split_column_enabled_check"] else None, "Stop splitting")
+
+
+@st.dialog("Add fields with the same value", width="large", on_dismiss=close_data_dialog)
+def add_fields_dialog(base_df):
+    close_if_applied("add")
+    state = st.session_state
+    st.caption("Each new field has the same text on every row, for example Comment = Root_sample "
+               "or Date_sampled = 2026-01-01. New fields can also be used in a combined ID.")
+    if "draft_add_rows" not in state:
+        saved = clean_fixed_fields(state.get("fixed_fields")) or [{"column": "", "value": ""}]
+        state["draft_add_rows"] = list(range(len(saved)))
+        state["draft_add_next"] = len(saved)
+        state["draft_add_seed"] = dict(enumerate(saved))
+    seed = state["draft_add_seed"]
+    header = st.columns([2, 3, 0.4])
+    header[0].caption("Field name")
+    header[1].caption("Value on every row")
+    for row in state["draft_add_rows"]:
+        name_col, value_col, remove_col = st.columns([2, 3, 0.4], vertical_alignment="center")
+        name_col.text_input(
+            "Field name", label_visibility="collapsed", placeholder="e.g. Comment",
+            key=draft_widget(f"draft_add_name_{row}", seed.get(row, {}).get("column", "")),
+        )
+        value_col.text_input(
+            "Value on every row", label_visibility="collapsed", placeholder="e.g. Root_sample",
+            key=draft_widget(f"draft_add_value_{row}", seed.get(row, {}).get("value", "")),
+        )
+        remove_col.button("", icon=":material/delete:", key=f"add_field_remove_btn_{row}",
+                          help="Remove this field", on_click=remove_draft_field_row, args=(row,))
+    st.button("Add another field", icon=":material/add:", key="add_field_row_btn",
+              on_click=add_draft_field_row)
+
+    _, added, problems = add_fixed_fields(base_df, draft_fixed_fields())
+    for problem in problems:
+        st.warning(problem)
+    apply_buttons(apply_fixed_fields, False,
+                  "Add these fields and close. Fields removed here are taken away.")
+
+
+@st.dialog("Combine fields into an ID", width="large", on_dismiss=close_data_dialog)
+def combine_fields_dialog(base_df):
+    close_if_applied("combine")
+    state = st.session_state
+    st.caption("Build one ID from several fields, for example Geno, Treatment, PlantNumber and Rep "
+               "into MN106_HN_p1_r1, to encode in the QR code or barcode.")
+    options = base_df.columns.tolist()
+    saved_parts = clean_parts(state.get("combine_fields"))
+    fields_col, delimiter_col, name_col = st.columns([3, 1, 2])
+    columns = fields_col.multiselect(
+        "Fields, in order",
+        options,
+        key=draft_widget("draft_combine_columns",
+                         [part["column"] for part in saved_parts if part["column"] in options]),
+        help="Fields are joined in the order you choose them. To change the order, remove a "
+             "field and add it again.",
+    )
+    delimiter_col.text_input(
+        "Delimiter",
+        key=draft_widget("draft_combine_delimiter", state["combine_delimiter_input"]),
+        help="Written between fields, for example _, -, or a dot. Leave it empty to join "
+             "fields with nothing between them.",
+    )
+    name_col.text_input(
+        "New column name",
+        key=draft_widget("draft_combine_name", state["combine_column_name_input"]),
+        help="The combined ID appears as a new column with this name, first in the data.",
+    )
+    affixes_enabled = st.toggle(
+        "Add text before or after fields",
+        key=draft_widget("draft_combine_affixes", state["combine_affixes_enabled_check"]),
+        help="For example p before PlantNumber turns 1 into p1, and r before Rep turns 1 into r1. "
+             "The text is added to those fields too, so the label and CSV show p1 and r1.",
+    )
+    saved = {part["column"]: part for part in saved_parts}
+    if affixes_enabled and columns:
+        header = st.columns([2, 1, 1])
+        header[1].caption("Text before")
+        header[2].caption("Text after")
+        for column in columns:
+            field_col, prefix_col, suffix_col = st.columns([2, 1, 1], vertical_alignment="center")
+            field_col.markdown(column)
+            prefix_col.text_input(
+                f"Text before {column}", label_visibility="collapsed", placeholder="none",
+                key=draft_widget(f"draft_prefix_{column}", saved.get(column, {}).get("prefix", "")),
+            )
+            suffix_col.text_input(
+                f"Text after {column}", label_visibility="collapsed", placeholder="none",
+                key=draft_widget(f"draft_suffix_{column}", saved.get(column, {}).get("suffix", "")),
+            )
+
+    parts = draft_combine_parts()
+    preview_df, preview_column, error = build_combined_dataframe(
+        base_df.head(DIALOG_PREVIEW_ROWS), True,
+        state["draft_combine_name"],
+        effective_combine_parts(parts, affixes_enabled),
+        state["draft_combine_delimiter"],
+    )
+    if error:
+        st.info(error)
+    else:
+        preview_caption(base_df)
+        if affixes_enabled:
+            preview_df = add_affixes_to_fields(preview_df, parts)
+        st.dataframe(preview_df[[preview_column, *columns]], hide_index=True, width="stretch")
+        blank_rows = rows_with_blank_parts(base_df, parts)
+        if blank_rows:
+            st.warning(f"{blank_rows} {'row has' if blank_rows == 1 else 'rows have'} a blank "
+                       "value in a combined field, so their IDs are incomplete.")
+    apply_buttons(apply_combine, bool(error),
+                  "Add the ID as a column and close. The first time, it also becomes the code column.",
+                  remove_combine if state["combine_enabled_check"] else None, "Remove combined ID")
+
 
 def close_preset_browser():
     st.session_state["preset_browser_open"] = False
@@ -2108,6 +2515,15 @@ with st.sidebar.expander("Label Size", expanded=False):
             f"**{selected_display['Size (in)']} in**  \n"
             f"{selected_display['Size (mm)']} mm · Width × height"
         )
+
+# Streamlit shows one dialog at a time.
+open_dialog = st.session_state.get(DATA_DIALOG_KEY)
+if open_dialog == "split":
+    split_column_dialog(st.session_state.df)
+elif open_dialog == "add":
+    add_fields_dialog(split_df)
+elif open_dialog == "combine":
+    combine_fields_dialog(combine_base_df)
 
 if label_size_mode == LABEL_SIZE_PRESET and st.session_state.get("preset_browser_open"):
     preset_browser(preset_size_options, preset_records, preset_dimension_lookup)

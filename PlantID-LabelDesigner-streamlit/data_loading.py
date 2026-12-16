@@ -58,3 +58,18 @@ def read_label_table(raw, filename):
     if str(filename).lower().endswith(".xlsx"):
         return read_label_excel(raw)
     return read_label_csv(raw)
+
+
+def table_to_csv(df):
+    """CSV bytes for a data table, with a byte-order mark so Excel reads
+    accented characters correctly."""
+    return df.to_csv(index=False).encode("utf-8-sig")
+
+
+def export_filename(source, suffix):
+    """A download name based on the uploaded file, e.g. plants.xlsx ->
+    plants_<suffix>.csv."""
+    stem = str(source or "labels").rsplit(".", 1)[0] if str(source or "").lower().endswith(
+        (".csv", ".xlsx")) else str(source or "labels")
+    stem = "".join(char if char.isalnum() or char in "-_" else "_" for char in stem).strip("_")
+    return f"{stem or 'labels'}_{suffix}.csv"

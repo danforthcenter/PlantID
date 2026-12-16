@@ -41,15 +41,15 @@ pytest
 
 1. **Choose your data**: upload a CSV or Excel (`.xlsx`) file with one row per plant or sample, or try the example dataset. Values are printed exactly as written, so IDs such as `00123` keep their leading zeros.
 2. **Choose a label design**: start from defaults, one of the examples, or a layout file you saved earlier.
-3. **Design** the label in the sidebar while watching the live preview. The label border, spacing and offset adjustments, and wrap tags are under **Show advanced settings**. The app warns when text does not fit or a QR code or barcode is too small to scan reliably.
-4. **Select rows** to print using row ranges, filters, and the Print checkboxes.
+3. **Design** the label in the sidebar while watching the live preview. If your sheet has the parts of an ID in separate columns, such as `Geno`, `Treatment`, `PlantNumber` and `Rep`, click **Combine to ID** under **Data Fields** to build one ID such as `MN106_HN_p1_r1` for the QR code or barcode: choose the fields in order, the delimiter, and optionally text before or after each value, which is also added to those fields. **Add fields** adds a field with one value for every row, such as `Comment` = `Root_sample`, and **Split column** does the reverse of combining. Each opens a window that changes nothing until you click **Apply**. The label border, spacing and offset adjustments, and wrap tags are under **Show advanced settings**. The app warns when text does not fit or a QR code or barcode is too small to scan reliably.
+4. **Select rows** to print using row ranges, filters, and the Print checkboxes. **Download CSV**: **All rows** or **Ticked rows** saves the data as a CSV file, including any split, added or combined columns.
 5. **Export**: choose a label printer or sheet stock and click **Download labels PDF**. For sheets, preview the first page and print the **alignment test page** on plain paper to check alignment against your stock first. Always print at 100% / actual size.
 
 ## Versioning
 
 | Version | Current |
 |---|---|
-| App | 1.0.0 |
+| App | 1.1.0 |
 | Layout schema | 1 |
 
 The **app version** follows [semantic versioning](https://semver.org); changes are listed in the [changelog](CHANGELOG.md). The **layout schema version** tracks the structure of saved layout `.json` files and only increments when the format changes in a way older apps cannot read. Layouts saved with an older schema are converted automatically when loaded; save them again to update the file. The app warns if a layout uses a newer schema than it supports.
@@ -62,9 +62,11 @@ The **app version** follows [semantic versioning](https://semver.org); changes a
 {
   "schema_version": 1,
   "app": "PlantID Label Designer",
-  "app_version": "1.0.0",
+  "app_version": "1.1.0",
   "layout": {
-    "data": { "fields": ["Plant", "Geno"], "field_labels_enabled": false, "field_labels": {}, "split": { "enabled": false, ... } },
+    "data": { "fields": ["Plant", "Geno"], "field_labels_enabled": false, "field_labels": {}, "split": { "enabled": false, ... },
+              "add_fields": [{ "column": "Comment", "value": "Root_sample" }],
+              "combine": { "enabled": false, "column_name": "Combined_ID", "delimiter": "_", "text_before_after": false, "fields": [] } },
     "label": { "preset": "PR1MA 85 Tag", "width_mm": 33.0, "height_mm": 13.0, "display_units": "mm", "padding_mm": 2, "border": true },
     "code": { "type": "qr", "column": "PlantID", "position": "left", "edge_offset_mm": 2, "qr_size_mm": 10, ... },
     "text": { "font": "Helvetica", "font_size_pt": 6, "show_field_names": false, ... },

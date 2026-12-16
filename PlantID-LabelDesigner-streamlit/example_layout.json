@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "app": "PlantID Label Designer",
-  "app_version": "1.0.0",
+  "app_version": "1.1.0",
   "layout": {
     "data": {
       "fields": [
@@ -20,6 +20,14 @@
         "delimiter": "_",
         "second_delimiter_enabled": false,
         "second_delimiter": "-"
+      },
+      "add_fields": [],
+      "combine": {
+        "enabled": false,
+        "column_name": "Combined_ID",
+        "delimiter": "_",
+        "text_before_after": false,
+        "fields": []
       }
     },
     "label": {
