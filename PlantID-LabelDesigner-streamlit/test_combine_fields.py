@@ -8,6 +8,7 @@ from streamlit.testing.v1 import AppTest
 from combine_fields import (
     add_fixed_fields, build_combined_dataframe, clean_fixed_fields, clean_parts, rows_with_blank_parts,
 )
+from data_loading import export_filename, read_label_csv, table_to_csv
 from layout_schema import build_layout_file, read_layout_file, referenced_columns
 
 ROOT = Path(__file__).resolve().parent
@@ -74,6 +75,21 @@ class FixedFieldTests(unittest.TestCase):
         self.assertEqual(len(problems), 1)
         self.assertEqual(clean_fixed_fields([{"column": "A", "value": None}, "junk"]),
                          [{"column": "A", "value": ""}])
+
+
+class CsvExportTests(unittest.TestCase):
+    def test_csv_reads_back_as_written(self):
+        df = pd.DataFrame({"ID": ["00123", "Exp_é"], "Comment": ["Root_sample", ""]})
+        csv = table_to_csv(df)
+        self.assertTrue(csv.startswith(b"\xef\xbb\xbf"))
+        back, error = read_label_csv(csv)
+        self.assertIsNone(error)
+        self.assertEqual(back.to_dict("list"), df.to_dict("list"))
+
+    def test_filename_follows_the_uploaded_file(self):
+        self.assertEqual(export_filename("plants.xlsx", "all_rows"), "plants_all_rows.csv")
+        self.assertEqual(export_filename("Example dataset", "ticked_rows"), "Example_dataset_ticked_rows.csv")
+        self.assertEqual(export_filename(None, "all_rows"), "labels_all_rows.csv")
 
 
 class CombineLayoutTests(unittest.TestCase):
@@ -214,6 +230,17 @@ class CombineAppTests(unittest.TestCase):
         self.click("add_field_remove_btn_1")
         self.apply()
         self.assertEqual([row["column"] for row in app.session_state["fixed_fields"]], ["Comment"])
+
+    def test_data_can_be_downloaded_with_new_columns(self):
+        app = self.app
+        self.open_window("add")
+        app.text_input(key="draft_add_name_0").set_value("Comment").run()
+        app.text_input(key="draft_add_value_0").set_value("Root_sample").run()
+        self.apply()
+        self.assertTrue(any("Includes the new columns Comment" in caption.value for caption in app.caption))
+        labels = [button.proto.label for button in app.get("download_button")]
+        self.assertIn("All rows (2)", labels)
+        self.assertIn("Ticked rows (2)", labels)
 
     def test_splitting_a_column_waits_for_apply(self):
         app = self.app

@@ -8,7 +8,7 @@ import pypdfium2 as pdfium
 
 from fractions import Fraction
 from row_selection import apply_print_edits, build_selection_table, ticked_rows
-from data_loading import read_label_csv, read_label_table
+from data_loading import export_filename, read_label_csv, read_label_table, table_to_csv
 from combine_fields import (
     DEFAULT_COMBINED_COLUMN, add_fixed_fields, build_combined_dataframe, clean_fixed_fields,
     clean_parts, rows_with_blank_parts,
@@ -164,6 +164,20 @@ TEMPLATE_DEFAULTS = {
 # Apply copies to the real settings.
 DRAFT_PREFIX = "draft_"
 DATA_DIALOG_KEY = "data_dialog"
+EDIT_COLUMNS_HELP = """
+**Split column**: break a column into parts at a delimiter, e.g.
+`Exp1_p301_B73` into `Exp1`, `p301`, `B73`.
+
+**Add fields**: add columns with one value on every row, e.g.
+`Comment` = `Root_sample`.
+
+**Combine to ID**: join columns in your order with a delimiter, e.g.
+`Geno`, `Treatment`, `PlantNumber` into `MN106_HN_p1`, optionally with text
+such as `p` before a value. It becomes the code column.
+
+Nothing changes until you click **Apply**. Your file is not changed; download
+the new columns under **Filter & Select Rows**.
+"""
 PREFERRED_SPLIT_COLUMNS = ["PlantID", "Plant_ID", "UID", "ID"]
 PREFERRED_CODE_COLUMNS = ["PlantID", "Plant_ID", "UID", "ID", "Barcode"]
 EXAMPLE_CSV_FILENAME = "PV1_metadata.csv"
@@ -1994,6 +2008,27 @@ with filter_container:
     if df_to_use.empty:
         st.warning("No rows selected for printing. Please filter or check boxes above.")
 
+    # Keep the data as shown here, including split, added and combined
+    # columns, e.g. to reuse a combined ID elsewhere.
+    new_columns = [column for column in active_df.columns if column not in st.session_state.df.columns]
+    with st.container(horizontal=True, vertical_alignment="center"):
+        st.markdown("**Download CSV**", width="content")
+        st.download_button(
+            f"All rows ({len(active_df)})", data=table_to_csv(active_df),
+            file_name=export_filename(st.session_state.data_source, "all_rows"), mime="text/csv",
+            icon=":material/download:", key="download_all_rows_csv_btn", on_click="ignore",
+            help="Every row of the data, including any split, added and combined columns.",
+        )
+        st.download_button(
+            f"Ticked rows ({len(df_to_use)})", data=table_to_csv(df_to_use),
+            file_name=export_filename(st.session_state.data_source, "ticked_rows"), mime="text/csv",
+            icon=":material/download:", key="download_ticked_rows_csv_btn", on_click="ignore",
+            disabled=df_to_use.empty,
+            help="Only the rows that pass the row range and filters and are ticked for printing.",
+        )
+    if new_columns:
+        st.caption(f"Includes the new columns {', '.join(new_columns)}.")
+
 # ---- Sidebar ----
 st.html(_SIZE_ROW_CSS)
 
@@ -2046,11 +2081,16 @@ with st.sidebar.expander("Data Fields", expanded=True):
 
     split_column_enabled = st.session_state["split_column_enabled_check"]
     split_column = st.session_state["split_column_select"]
+    heading_col, info_col = st.columns([4, 1], vertical_alignment="center")
+    heading_col.markdown("**Edit columns**")
+    with info_col.popover("", icon=":material/info:", help="How to split, add and combine columns"):
+        st.markdown(EDIT_COLUMNS_HELP)
     st.button(
-        "Split a column into new fields",
+        "Split column",
         icon=":material/call_split:", width="stretch", key="split_fields_btn",
         on_click=open_data_dialog, args=("split",),
-        help="Create extra columns from an ID-like field while keeping the original column.",
+        help="Split a column into new fields, e.g. PlantID 2026-Exp1_p301_B73-WW into 2026-Exp1, "
+             "p301 and B73-WW. The original column is kept.",
     )
     if split_column_enabled:
         if generated_split_columns:
@@ -2060,10 +2100,10 @@ with st.sidebar.expander("Data Fields", expanded=True):
             st.warning(f"{split_column} is not split: no value contains the delimiter.")
 
     st.button(
-        "Add fields with the same value",
+        "Add fields",
         icon=":material/add_box:", width="stretch", key="add_fields_btn",
         on_click=open_data_dialog, args=("add",),
-        help="Add fields with the same text on every row, such as Comment = Root_sample "
+        help="Add fields with the same value on every row, such as Comment = Root_sample "
              "or Date_sampled = 2026-01-01.",
     )
     if added_fixed_columns:
@@ -2074,11 +2114,11 @@ with st.sidebar.expander("Data Fields", expanded=True):
         st.warning(problem)
 
     st.button(
-        "Combine fields into an ID",
+        "Combine to ID",
         icon=":material/join:", width="stretch", key="combine_fields_btn",
         on_click=open_data_dialog, args=("combine",),
-        help="Build one ID from several fields, for example Geno, Treatment, PlantNumber and Rep "
-             "into MN106_HN_p1_r1, to use as the QR code or barcode.",
+        help="Combine fields into one ID, e.g. Geno, Treatment, PlantNumber and Rep into "
+             "MN106_HN_p1_r1, to use as the QR code or barcode.",
     )
     if st.session_state["combine_enabled_check"]:
         if combine_error:
